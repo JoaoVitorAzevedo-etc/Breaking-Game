@@ -1,3 +1,5 @@
+import { reduzirPontos } from './pontuacao.mjs';
+
 export const componentes = [
     { id: 'agua', nome: 'Água', tipo: 'líquido', estoqueInicial: 500 },
     { id: 'nacl', nome: 'Cloreto de sódio (NaCl)', tipo: 'sólido', estoqueInicial: 100 },
@@ -79,5 +81,5 @@ export function validarMistura(bancada, receita) {
 
 export function pontuarEntrega(resultado) {
     if (!resultado || resultado.mensagem === 'Bancada vazia') return 0;
-    return Math.max(0, 100 - 25 * resultado.erros.length);
+    return reduzirPontos(Math.max(0, 100 - 25 * resultado.erros.length));
 }

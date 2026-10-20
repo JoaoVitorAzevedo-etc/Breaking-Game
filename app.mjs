@@ -1,5 +1,6 @@
 import { registrarDesempenhoGrafico, resumirDesempenhoGrafico } from './graficos.mjs';
 import { parseBancoPerguntas } from './banco-perguntas.mjs';
+import { reduzirPontos } from './game/pontuacao.mjs';
 import {
     componentes as componentesMisturas,
     pontuarEntrega,
@@ -194,7 +195,7 @@ const app = {
                     { nome: "Independente", icone: "💪", descricao: "Complete uma fase sem usar nenhuma dica!", pontos: 50 },
                     { nome: "Rápido Aprendiz", icone: "⚡", descricao: "Avance para a 3ª fase com pontuação mínima!", pontos: 50 },
                     { nome: "Perfeição Química", icone: "🏆", descricao: "Gabarite todas as perguntas em uma única fase!", pontos: 100 },
-                    { nome: "Mente Brilhante", icone: "⭐", descricao: "Acumule um total de 500 pontos em sua jornada.", pontos: 100 },
+                    { nome: "Mente Brilhante", icone: "⭐", descricao: "Acumule um total de 125 pontos em sua jornada.", pontos: 100 },
                     { nome: "Aprendiz Consistente", icone: "📈", descricao: "Complete 5 fases seguidas com 4 ou mais acertos!", pontos: 500 },
                     { nome: "Inteligência Pura", icone: "🧠", descricao: "Complete 5 fases sem usar nenhuma dica!", pontos: 150 },
                     { nome: "Mestre da Química Básica", icone: "📚", descricao: "Desbloqueie todas as fases do Módulo 1: Química Básica!", pontos: 100 },
@@ -202,7 +203,7 @@ const app = {
                     { nome: "Gênio da Química Orgânica", icone: "🧪", descricao: "Desbloqueie todas as fases do Módulo 3: Química Orgânica!", pontos: 100 },
                     { nome: "Vencedor de Desafios", icone: "🎯", descricao: "Complete a 10ª fase (Cinética Química)!", pontos: 120 },
                     { nome: "Químico Impecável", icone: "✨", descricao: "Gabarite uma fase a partir do Módulo 2!", pontos: 100 },
-                    { nome: "Lenda Viva", icone: "👑", descricao: "Acumule um total de 1000 pontos em sua jornada!", pontos: 100 },
+                    { nome: "Lenda Viva", icone: "👑", descricao: "Acumule um total de 250 pontos em sua jornada!", pontos: 100 },
                     { nome: "Jornada Épica", icone: "🚀", descricao: "Complete 10 fases com desempenho consistente!", pontos: 150 },
                     { nome: "Mestre Supremo", icone: "👨‍🎓", descricao: "Gabarite a prova final - você é um verdadeiro Doutor em Química!", pontos: 1000 },
                     { nome: "Campeão do Breaking Game", icone: "🎮", descricao: "Complete o desafio final com 60% ou mais de acerto!", pontos: 150 },
@@ -2448,7 +2449,7 @@ escaparHTML(texto) {
                 const perfil = this.contaPadrao || this.obterPerfilPadrao();
                 const segundos = Math.floor((Date.now() - jogo.inicio) / 1000);
                 const bonusPrimeiraTentativa = jogo.tentativas === 1 ? 120 : 0;
-                const total = Math.max(100, 220 + bonusPrimeiraTentativa - segundos * 3 - Math.max(0, jogo.tentativas - 1) * 10);
+                const total = reduzirPontos(Math.max(100, 220 + bonusPrimeiraTentativa - segundos * 3 - Math.max(0, jogo.tentativas - 1) * 10));
                 jogo.pontuacao = total;
                 perfil.pontuacaoTotal = (perfil.pontuacaoTotal || 0) + total;
                 perfil.balanceadorDesbloqueios = Array.isArray(perfil.balanceadorDesbloqueios) ? perfil.balanceadorDesbloqueios : ['facil'];
@@ -2457,8 +2458,9 @@ escaparHTML(texto) {
                 perfil.badges = Array.isArray(perfil.badges) ? perfil.badges : [];
                 let badgeNova = false;
                 if (!perfil.badges.some(badge => badge.nome === 'Mestre do Balanceamento')) {
-                    perfil.badges.push({ nome: 'Mestre do Balanceamento', icone: '🎯', descricao: 'Balanceie uma equação química corretamente.', pontos: 150 });
-                    perfil.pontuacaoTotal += 150;
+                    const pontosBadge = reduzirPontos(150);
+                    perfil.badges.push({ nome: 'Mestre do Balanceamento', icone: '🎯', descricao: 'Balanceie uma equação química corretamente.', pontos: pontosBadge });
+                    perfil.pontuacaoTotal += pontosBadge;
                     badgeNova = true;
                 }
                 if (this.usuarioAtual) this.salvarDados(`usuario_${this.usuarioAtual}`, perfil);
@@ -2589,7 +2591,7 @@ escaparHTML(texto) {
                 jogo.tentativas++;
                 if (distancia <= limite) {
                     const precisao = Math.max(0, Math.round(100 - (distancia / limite) * 50));
-                    const pontos = Math.round(40 + precisao * 1.2);
+                    const pontos = reduzirPontos(Math.round(40 + precisao * 1.2));
                     jogo.pontuacao += pontos;
                     jogo.colocados++;
                     token.classList.add('correct');
@@ -2620,15 +2622,16 @@ escaparHTML(texto) {
                 const perfil = this.contaPadrao || this.obterPerfilPadrao();
                 const precisao = Math.round((jogo.colocados / Math.max(1, jogo.tentativas)) * 100);
                 const data = new Date().toLocaleDateString('pt-BR') + ' às ' + new Date().toLocaleTimeString('pt-BR').substring(0, 5);
-                const bonus = jogo.dificuldade === 'dificil' ? 100 : jogo.dificuldade === 'medio' ? 50 : 0;
+                const bonus = reduzirPontos(jogo.dificuldade === 'dificil' ? 100 : jogo.dificuldade === 'medio' ? 50 : 0);
                 const total = jogo.pontuacao + bonus;
                 perfil.pontuacaoTotal = (perfil.pontuacaoTotal || 0) + total;
                 registrarDesempenhoGrafico(perfil, { data, propriedade: jogo.propriedade, dificuldade: jogo.dificuldade, precisao, pontos: total });
                 perfil.badges = Array.isArray(perfil.badges) ? perfil.badges : [];
                 let badgeNova = false;
                 if (!perfil.badges.some(badge => badge.nome === 'Padrão Periódico')) {
-                    perfil.badges.push({ nome: 'Padrão Periódico', icone: '📈', descricao: 'Complete uma rodada do gráfico de propriedades periódicas.', pontos: 150 });
-                    perfil.pontuacaoTotal += 150;
+                    const pontosBadge = reduzirPontos(150);
+                    perfil.badges.push({ nome: 'Padrão Periódico', icone: '📈', descricao: 'Complete uma rodada do gráfico de propriedades periódicas.', pontos: pontosBadge });
+                    perfil.pontuacaoTotal += pontosBadge;
                     badgeNova = true;
                 }
                 if (this.usuarioAtual) this.salvarDados(`usuario_${this.usuarioAtual}`, perfil);
@@ -2664,7 +2667,7 @@ escaparHTML(texto) {
 
                 const [primeira, segunda] = jogo.abertas;
                 if (primeira.par === segunda.par && primeira.tipo !== segunda.tipo) {
-                    const pontos = 100 + Math.max(0, 40 - jogo.erros * 5);
+                    const pontos = reduzirPontos(100 + Math.max(0, 40 - jogo.erros * 5));
                     jogo.pontuacao += pontos;
                     jogo.pares++;
                     document.querySelectorAll(`[data-card-id="${primeira.id}"], [data-card-id="${segunda.id}"]`).forEach(card => card.classList.add('matched'));
@@ -2688,7 +2691,7 @@ escaparHTML(texto) {
                 this.pararTimerMemoryMatch();
                 const jogo = this.memoryMatch;
                 const segundos = Math.floor((Date.now() - jogo.inicio) / 1000);
-                const bonus = Math.max(0, 300 - segundos * 3);
+                const bonus = reduzirPontos(Math.max(0, 300 - segundos * 3));
                 const total = jogo.pontuacao + bonus;
                 const perfil = this.contaPadrao || this.obterPerfilPadrao();
                 perfil.pontuacaoTotal = (perfil.pontuacaoTotal || 0) + total;
@@ -2698,8 +2701,9 @@ escaparHTML(texto) {
                 let badgeNova = false;
                 perfil.badges = Array.isArray(perfil.badges) ? perfil.badges : [];
                 if (jogo.erros === 0 && !perfil.badges.some(badge => badge.nome === 'Memória Atômica')) {
-                    perfil.badges.push({ nome: 'Memória Atômica', icone: '🧠', descricao: 'Complete o Memory Match sem erros.', pontos: 150 });
-                    perfil.pontuacaoTotal += 150;
+                    const pontosBadge = reduzirPontos(150);
+                    perfil.badges.push({ nome: 'Memória Atômica', icone: '🧠', descricao: 'Complete o Memory Match sem erros.', pontos: pontosBadge });
+                    perfil.pontuacaoTotal += pontosBadge;
                     badgeNova = true;
                 }
                 if (this.usuarioAtual) this.salvarDados(`usuario_${this.usuarioAtual}`, perfil);
@@ -3720,7 +3724,7 @@ escaparHTML(texto) {
                 if (acertou) {
                     this.gameState.acertos++;
                     const bonusAtivo = this.obterEstadoDobroPontos(this.contaPadrao).fasesRestantes > 0;
-                    this.gameState.pontuacaoAtual += bonusAtivo ? 100 : 50;
+                    this.gameState.pontuacaoAtual += reduzirPontos(bonusAtivo ? 100 : 50);
                     feedback.innerHTML = " Absolutamente Correto!";
                     feedback.style.color = "#008833";
                     feedback.style.background = "rgba(0, 200, 80, 0.1)";
@@ -3834,7 +3838,7 @@ escaparHTML(texto) {
                 const checarBadge = (nome, icone, desc) => {
                     if(!perfil.badges.find(b => b.nome === nome)) {
                         const meta = this.obterBadgeMeta(nome);
-                        const pontosExtras = meta.pontos || 0;
+                        const pontosExtras = reduzirPontos(meta.pontos || 0);
                         perfil.badges.push({ nome, icone, descricao: desc, pontos: pontosExtras });
                         if (pontosExtras) {
                             perfil.pontuacaoTotal += pontosExtras;
@@ -3856,7 +3860,7 @@ escaparHTML(texto) {
                 if(this.gameState.acertos === 5) checarBadge("Perfeição Química", "🏆", "Gabarite todas as perguntas em uma única fase!");
                 if(this.gameState.nivelAtual === 1 && this.gameState.acertos >= 3) checarBadge("Primeiros Passos", "👶", "Conclua a sua primeira fase com pontuação mínima.");
                 if(this.gameState.dicasUsadas === 0 && this.gameState.acertos >= 3) checarBadge("Independente", "💪", "Complete uma fase sem usar nenhuma dica!");
-                if(perfil.pontuacaoTotal >= 500) checarBadge("Mente Brilhante", "⭐", "Acumule um total de 500 pontos em sua jornada.");
+                if(perfil.pontuacaoTotal >= 125) checarBadge("Mente Brilhante", "⭐", "Acumule um total de 125 pontos em sua jornada.");
 
                 // ========== 10 NOVAS BADGES POR DIFICULDADE ==========
                 // Módulo 1 - Química Básica (Fácil)
@@ -3872,7 +3876,7 @@ escaparHTML(texto) {
                 if(this.gameState.acertos >= 4 && this.gameState.nivelAtual >= 5) checarBadge("Aprendiz Consistente", "📈", "Complete 5 fases seguidas com 4 ou mais acertos!");
                 
                 // Alto desempenho geral
-                if(perfil.pontuacaoTotal >= 1000) checarBadge("Lenda Viva", "👑", "Acumule um total de 1000 pontos em sua jornada!");
+                if(perfil.pontuacaoTotal >= 250) checarBadge("Lenda Viva", "👑", "Acumule um total de 250 pontos em sua jornada!");
                 
                 // Economia máxima de dicas
                 const totalDicasUsadas = perfil.historico.reduce((sum, h) => sum + h.dicasUsadas, 0);
@@ -3888,7 +3892,7 @@ escaparHTML(texto) {
                 if(this.gameState.acertos === 5 && this.gameState.nivelAtual >= 10) checarBadge("Químico Impecável", "✨", "Gabarite uma fase a partir do Módulo 2!");
                 
                 // Jornada Épica
-                if(perfil.historico.length >= 10 && perfil.pontuacaoTotal >= 300) checarBadge("Jornada Épica", "🚀", "Complete 10 fases com desempenho consistente!");
+                if(perfil.historico.length >= 10 && perfil.pontuacaoTotal >= 75) checarBadge("Jornada Épica", "🚀", "Complete 10 fases com desempenho consistente!");
 
                 if (this.usuarioAtual) this.salvarDados(`usuario_${this.usuarioAtual}`, perfil);
                 

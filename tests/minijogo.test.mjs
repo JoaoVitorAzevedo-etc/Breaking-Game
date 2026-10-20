@@ -43,11 +43,11 @@ test('retorna erro explícito para uma bancada vazia', () => {
     );
 });
 
-test('pontua uma entrega correta com 100 pontos', () => {
-    assert.equal(pontuarEntrega({ ok: true, erros: [] }), 100);
+test('pontua uma entrega correta com 25 pontos', () => {
+    assert.equal(pontuarEntrega({ ok: true, erros: [] }), 25);
 });
 
-test('desconta 25 pontos por ingrediente fora da proporção', () => {
-    assert.equal(pontuarEntrega({ ok: false, erros: [{ id: 'agua' }, { id: 'nacl' }] }), 50);
+test('desconta pontos proporcionalmente a cada ingrediente fora da proporção', () => {
+    assert.equal(pontuarEntrega({ ok: false, erros: [{ id: 'agua' }, { id: 'nacl' }] }), 13);
     assert.equal(pontuarEntrega({ ok: false, erros: [{ id: 'agua' }, { id: 'nacl' }, { id: 'areia' }, { id: 'oleo' }] }), 0);
 });
