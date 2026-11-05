@@ -64,6 +64,25 @@ const app = {
                 atualizar();
                 new MutationObserver(atualizar).observe(mainMenu, { attributes: true, attributeFilter: ['style'] });
             },
+            observarVisibilidadeLogo() {
+                const cabecalho = document.querySelector('.brand-header');
+                const telasPermitidas = ['login-screen', 'main-menu', 'config-screen', 'tutorial-intro-screen']
+                    .map(id => document.getElementById(id))
+                    .filter(Boolean);
+                const dashboard = document.getElementById('config-screen');
+                if (!cabecalho || !dashboard || telasPermitidas.length === 0) return;
+
+                const atualizar = () => {
+                    const logoVisivel = telasPermitidas.some(tela => tela.style.display !== 'none');
+                    cabecalho.style.display = logoVisivel ? 'flex' : 'none';
+                    cabecalho.classList.toggle('brand-header--dashboard-enter', dashboard.style.display !== 'none');
+                };
+
+                atualizar();
+                telasPermitidas.forEach(tela => {
+                    new MutationObserver(atualizar).observe(tela, { attributes: true, attributeFilter: ['style'] });
+                });
+            },
             observarVisibilidadePlayer() {
                 const player = document.getElementById('music-player');
                 if (!player) return;
@@ -83,7 +102,7 @@ const app = {
                 const atualizar = () => {
                     const playerDeveFicarOculto = telasSemPlayer.some(id => {
                         const tela = document.getElementById(id);
-                        return tela && tela.style.display !== 'none';
+                        return tela && getComputedStyle(tela).display !== 'none';
                     });
                     player.classList.toggle('music-player-hidden', playerDeveFicarOculto);
                     player.setAttribute('aria-hidden', String(playerDeveFicarOculto));
@@ -93,6 +112,32 @@ const app = {
                 telasSemPlayer.forEach(id => {
                     const tela = document.getElementById(id);
                     if (tela) new MutationObserver(atualizar).observe(tela, { attributes: true, attributeFilter: ['style'] });
+                });
+
+                const atualizarEstadoExpandido = () => {
+                    const expandido = player.dataset.pinned === 'true'
+                        || player.matches(':hover, :focus-within');
+                    player.classList.toggle('music-player-expanded', expandido);
+                    player.setAttribute('aria-expanded', String(expandido));
+                    this.atualizarControlesPlaylist();
+                };
+                player.addEventListener('mouseenter', atualizarEstadoExpandido);
+                player.addEventListener('mouseleave', atualizarEstadoExpandido);
+                player.addEventListener('focusin', atualizarEstadoExpandido);
+                player.addEventListener('focusout', () => requestAnimationFrame(atualizarEstadoExpandido));
+                player.addEventListener('click', event => {
+                    if (event.target.closest('button, input')) {
+                        player.dataset.pinned = 'true';
+                    } else {
+                        player.dataset.pinned = String(player.dataset.pinned !== 'true');
+                    }
+                    atualizarEstadoExpandido();
+                });
+                player.addEventListener('keydown', event => {
+                    if (event.target !== player || !['Enter', ' '].includes(event.key)) return;
+                    event.preventDefault();
+                    player.dataset.pinned = String(player.dataset.pinned !== 'true');
+                    atualizarEstadoExpandido();
                 });
             },
             ocultarTodasAsTelas() {
@@ -1680,9 +1725,14 @@ escaparHTML(texto) {
                 const progress = document.getElementById('playlist-progress');
                 const currentTime = document.getElementById('playlist-current-time');
                 const duration = document.getElementById('playlist-duration');
+                const player = document.getElementById('music-player');
 
                 if (trackTitle) {
-                    trackTitle.textContent = faixaAtual ? this.obterTituloFaixa(faixaAtual) : 'Nenhuma música selecionada';
+                    const titulo = faixaAtual ? this.obterTituloFaixa(faixaAtual) : 'Nenhuma música selecionada';
+                    const expandido = player?.classList.contains('music-player-expanded')
+                        || player?.matches(':hover, :focus-within');
+                    trackTitle.textContent = expandido ? titulo : titulo.split(/\s+/)[0];
+                    trackTitle.title = titulo;
                 }
                 if (trackArtist) {
                     trackArtist.textContent = faixaAtual ? this.obterAutorFaixa(faixaAtual) : 'Escolha uma playlist no dashboard';
@@ -1726,11 +1776,16 @@ escaparHTML(texto) {
                 if (duracao) this.musicaPlaylist.seek((Number(valor) / 100) * duracao);
             },
             obterTituloFaixa(arquivo) {
-                return arquivo.replace(/\.mp3$/i, '').replace(/^[^-]+-/, '').replace(/[-_]+/g, ' ');
+                const partes = arquivo.replace(/\.mp3$/i, '').split('-');
+                const inicioTitulo = partes[0] === 'alex' && partes[1] === 'morgan' ? 2 : 1;
+                return partes.slice(inicioTitulo).join(' ').replace(/[-_]+/g, ' ');
             },
 
             obterAutorFaixa(arquivo) {
-                const autor = arquivo.replace(/\.mp3$/i, '').split('-')[0].replace(/[_]+/g, ' ');
+                const partes = arquivo.replace(/\.mp3$/i, '').split('-');
+                const autor = (partes[0] === 'alex' && partes[1] === 'morgan'
+                    ? partes.slice(0, 2)
+                    : partes.slice(0, 1)).join(' ').replace(/[_]+/g, ' ');
                 return autor.replace(/\b\w/g, letra => letra.toUpperCase());
             },
 
@@ -4084,6 +4139,7 @@ escaparHTML(texto) {
 // --- ADIÇÃO PARA CARREGAMENTO E ACESSIBILIDADE VIA TECLADO ---
 window.addEventListener('DOMContentLoaded', () => {
     app.observarVisibilidadeMenu();
+    app.observarVisibilidadeLogo();
     app.observarVisibilidadePlayer();
     observarSessaoInicial(usuarioFirebase => {
         if (usuarioFirebase) {
