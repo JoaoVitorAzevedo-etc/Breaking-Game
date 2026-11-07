@@ -18,3 +18,4 @@ export function resumirDesempenhoGrafico(perfil) {
         pontos: registros.map(registro => registro.pontos)
     };
 }
+//deu problema de novo
