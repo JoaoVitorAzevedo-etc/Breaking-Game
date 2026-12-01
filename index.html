@@ -14,7 +14,7 @@
 <body data-theme="light-1">
 
     <div class="brand-header" aria-label="Brand do Breaking Game">
-        <img src="logo.png" alt="Logo Breaking Game" class="brand-logo">
+        <img src="assets/logo.png" alt="Logo Breaking Game" class="brand-logo">
         <span class="brand-name">Breaking Game</span>
     </div>
 
@@ -106,7 +106,77 @@
             <button class="btn-option" onclick="app.abrirLoja()"> Loja</button>
             <button class="btn-option" onclick="app.abrirRanking()">Ranking</button>
             <button class="btn-option" onclick="app.abrirPerfil()">Desempenho</button>
-            <button class="btn-option" onclick="app.mostrarTutorialIntro()"> Rever Tutorial</button>
+            <button class="btn-option" type="button" onclick="app.abrirSalas()">Salas</button>
+        </div>
+    </div>
+
+    <div id="rooms-screen" class="container room-screen" style="display: none;">
+        <div class="room-card">
+            <div class="room-heading">
+                <div>
+                    <h1 class="room-title">Salas</h1>
+                    <p class="room-subtitle">Crie uma sala ou entre usando um código de acesso.</p>
+                </div>
+                <button class="config-close" type="button" onclick="app.voltarAoMenu()">Voltar ao menu</button>
+            </div>
+
+            <div class="room-layout">
+                <aside class="room-public-panel" aria-labelledby="salas-publicas-titulo">
+                    <h2 id="salas-publicas-titulo">Salas públicas</h2>
+                    <p>Entre sem precisar de um código.</p>
+                    <div id="salas-publicas-lista" class="room-list"></div>
+                    <p id="salas-publicas-vazio" class="room-empty" style="display: none;">Nenhuma sala pública disponível.</p>
+                </aside>
+                <div class="room-main-panel">
+                    <div id="salas-menu-panel">
+                        <div class="room-forms">
+                            <form id="criar-sala-form" class="room-form" onsubmit="app.criarSala(event)">
+                                <h2>Criar uma sala</h2>
+                                <label for="sala-nome-input">Nome da sala (opcional)</label>
+                                <input id="sala-nome-input" type="text" maxlength="40" placeholder="Ex.: Grupo de Química">
+                                <label class="room-public-toggle" for="sala-publica-input">
+                                    <input id="sala-publica-input" type="checkbox">
+                                    <span>Tornar pública — qualquer pessoa poderá entrar sem código.</span>
+                                </label>
+                                <button class="btn-option" type="submit">Criar sala</button>
+                            </form>
+
+                            <form id="entrar-sala-form" class="room-form" onsubmit="app.entrarEmSala(event)">
+                                <h2>Entrar em uma sala privada</h2>
+                                <label for="sala-codigo-input">Código de acesso</label>
+                                <input id="sala-codigo-input" type="text" maxlength="14" autocomplete="off" autocapitalize="characters" placeholder="XXXX-XXXX-XXXX" aria-describedby="sala-codigo-ajuda">
+                                <small id="sala-codigo-ajuda">Peça o código ao criador da sala.</small>
+                                <button class="btn-option" type="submit">Entrar na sala</button>
+                            </form>
+                        </div>
+
+                        <section class="room-created-section" aria-labelledby="salas-criadas-titulo">
+                            <h2 id="salas-criadas-titulo">Salas que você criou</h2>
+                            <div id="salas-criadas-lista" class="room-list"></div>
+                            <p id="salas-criadas-vazio" class="room-empty" style="display: none;">Você ainda não criou salas.</p>
+                        </section>
+                    </div>
+
+                    <section id="sala-lobby-panel" class="room-lobby" style="display: none;" aria-labelledby="sala-nome-display">
+                        <button class="config-close room-back-button" type="button" onclick="app.voltarDaSala()">← Voltar às salas</button>
+                        <h2 id="sala-nome-display" class="room-lobby-title"></h2>
+                        <p class="room-subtitle">Criada por <strong id="sala-criador-display"></strong></p>
+                        <p id="sala-visibilidade-display" class="room-subtitle room-visibility-label"></p>
+
+                        <div id="sala-codigo-proprietario" class="room-code-panel" style="display: none;">
+                            <p>Código de acesso — visível somente para você, que criou a sala</p>
+                            <strong id="sala-codigo-display"></strong>
+                            <button class="btn-option" type="button" onclick="app.copiarCodigoSala()">Copiar código</button>
+                        </div>
+
+                        <section class="room-members" aria-labelledby="sala-membros-titulo">
+                            <h3 id="sala-membros-titulo">Participantes (<span id="sala-membros-total">0</span>)</h3>
+                            <ul id="sala-membros-lista"></ul>
+                        </section>
+                    </section>
+                </div>
+            </div>
+            <p id="salas-status" class="room-status" role="status" aria-live="polite"></p>
         </div>
     </div>
 
@@ -262,6 +332,7 @@
     </div>
 
     <div class="dashboard-actions">
+        <button class="btn-option" type="button" onclick="app.mostrarTutorialIntro()">Rever Tutorial</button>
         <button class="btn-option dashboard-logout-button" type="button" onclick="app.sairDaConta()">Sair da conta</button>
         <button class="config-close" onclick="app.fecharConfig()">Fechar</button>
     </div>

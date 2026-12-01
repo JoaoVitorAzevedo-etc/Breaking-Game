@@ -8,6 +8,19 @@ import {
     validarMistura
 } from './game/minijogo-misturas.mjs';
 import {
+    collection,
+    deleteDoc,
+    doc,
+    getDoc,
+    getDocs,
+    onSnapshot,
+    query,
+    serverTimestamp,
+    setDoc,
+    where,
+    writeBatch
+} from 'https://www.gstatic.com/firebasejs/10.12.2/firebase-firestore.js';
+import {
     cadastrarComEmailESenha,
     carregarPerfilFirestore,
     entrarComEmailESenha,
@@ -16,6 +29,18 @@ import {
     observarSessaoInicial,
     salvarPerfilFirestore
 } from './firebase.mjs';
+
+const SALA_CODIGO_CARACTERES = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
+
+function gerarCodigoSala() {
+    const bytes = new Uint8Array(12);
+    crypto.getRandomValues(bytes);
+    return Array.from(bytes, byte => SALA_CODIGO_CARACTERES[byte % SALA_CODIGO_CARACTERES.length]).join('');
+}
+
+function formatarCodigoSala(codigo) {
+    return codigo.match(/.{1,4}/g)?.join('-') || codigo;
+}
 
 //não sei onde estava o erro mas se resolveu sozinho
 const app = {
@@ -52,6 +77,9 @@ const app = {
             equationBalance: { dificuldade: 'facil', equacao: null, coeficientes: [], inicio: 0, tentativas: 0, pontuacao: 0, finalizado: false, timer: null },
             minijogoMisturas: { estoques: {}, bancada: {}, pedido: null, pontuacao: 0, feedback: '', misturado: false },
             origemMinigames: 'tabela',
+            salaAtual: null,
+            salaUnsubscribers: [],
+            salasPublicasUnsubscribe: null,
 
             observarVisibilidadeMenu() {
                 const mainMenu = document.getElementById('main-menu');
@@ -66,7 +94,7 @@ const app = {
             },
             observarVisibilidadeLogo() {
                 const cabecalho = document.querySelector('.brand-header');
-                const telasPermitidas = ['login-screen', 'main-menu', 'config-screen', 'tutorial-intro-screen']
+                const telasPermitidas = ['login-screen', 'main-menu', 'config-screen', 'tutorial-intro-screen', 'rooms-screen']
                     .map(id => document.getElementById(id))
                     .filter(Boolean);
                 const dashboard = document.getElementById('config-screen');
@@ -96,7 +124,8 @@ const app = {
                     'stats-screen',
                     'final-warning-screen',
                     'auxiliar-screen',
-                    'minigame-screen'
+                    'minigame-screen',
+                    'rooms-screen'
                 ];
 
                 const atualizar = () => {
@@ -155,10 +184,13 @@ const app = {
         'profile-screen',
         'shop-screen',
         'ranking-screen',
+                    'rooms-screen',
                 'periodic-table-screen',
                 'minigame-screen'
     ];
 
+        this.limparObservadoresSala();
+        this.limparObservadorSalasPublicas();
     telas.forEach(id => {
         const tela = document.getElementById(id);
 
@@ -672,6 +704,8 @@ const app = {
             // =========================================
             mostrarTutorialIntro: function() {
                 document.getElementById('main-menu').style.display = 'none';
+                document.getElementById('config-screen').style.display = 'none';
+                document.getElementById('modal-overlay').style.display = 'none';
                 document.getElementById('tutorial-intro-screen').style.display = 'block';
                 this.atualizarInterfaceDificuldade();
             },
@@ -683,6 +717,389 @@ const app = {
                 this.atualizarInterfaceDificuldade();
                 this.carregarMenuPrincipal();
                 this.atualizarInfosMenu();
+            },
+
+            setStatusSala(mensagem, erro = false) {
+                const status = document.getElementById('salas-status');
+                if (!status) return;
+                status.textContent = mensagem;
+                status.classList.toggle('room-status-error', erro);
+            },
+
+            validarSessaoSala() {
+                if (!firebaseConfigurado()) {
+                    this.setStatusSala('O Firebase não está configurado para acessar as salas.', true);
+                    return false;
+                }
+                if (!this.firebaseUid) {
+                    this.setStatusSala('Entre na sua conta para criar ou acessar salas.', true);
+                    return false;
+                }
+                return true;
+            },
+
+            limparObservadoresSala() {
+                this.salaUnsubscribers.forEach(cancelar => cancelar());
+                this.salaUnsubscribers = [];
+            },
+
+            limparObservadorSalasPublicas() {
+                if (this.salasPublicasUnsubscribe) {
+                    this.salasPublicasUnsubscribe();
+                    this.salasPublicasUnsubscribe = null;
+                }
+            },
+
+            async abrirSalas() {
+                this.ocultarTodasAsTelas();
+                this.salaAtual = null;
+                document.getElementById('rooms-screen').style.display = 'flex';
+                document.getElementById('salas-menu-panel').style.display = 'block';
+                document.getElementById('sala-lobby-panel').style.display = 'none';
+                this.setStatusSala('');
+                if (this.validarSessaoSala()) {
+                    await this.carregarSalasCriadas();
+                    this.carregarSalasPublicas();
+                }
+            },
+
+            async carregarSalasCriadas() {
+                const lista = document.getElementById('salas-criadas-lista');
+                const vazio = document.getElementById('salas-criadas-vazio');
+                if (!lista || !vazio || !this.firebaseUid) return;
+                lista.replaceChildren();
+                vazio.style.display = 'none';
+
+                try {
+                    const salas = await getDocs(query(
+                        collection(db, 'salas'),
+                        where('ownerUid', '==', this.firebaseUid)
+                    ));
+                    vazio.style.display = salas.empty ? 'block' : 'none';
+                    salas.forEach(salaSnapshot => {
+                        const sala = salaSnapshot.data();
+                        const botao = document.createElement('button');
+                        botao.type = 'button';
+                        botao.className = 'room-list-item';
+                        botao.textContent = sala.nome;
+                        botao.addEventListener('click', () => this.abrirSalaCriada(salaSnapshot.id));
+                        lista.append(botao);
+                    });
+                } catch (error) {
+                    console.error('Não foi possível carregar as salas criadas:', error);
+                    this.setStatusSala(
+                        error?.code === 'permission-denied'
+                            ? 'O Firestore bloqueou a leitura. Publique as regras atualizadas de firestore.rules.'
+                            : 'Não foi possível carregar suas salas. Verifique a conexão e tente novamente.',
+                        true
+                    );
+                }
+            },
+
+            carregarSalasPublicas() {
+                const lista = document.getElementById('salas-publicas-lista');
+                const vazio = document.getElementById('salas-publicas-vazio');
+                if (!lista || !vazio) return;
+
+                this.limparObservadorSalasPublicas();
+                lista.replaceChildren();
+                vazio.style.display = 'none';
+                this.salasPublicasUnsubscribe = onSnapshot(
+                    query(collection(db, 'salas'), where('publica', '==', true)),
+                    salas => {
+                        lista.replaceChildren();
+                        vazio.style.display = salas.empty ? 'block' : 'none';
+                        salas.forEach(salaSnapshot => {
+                            const sala = salaSnapshot.data();
+                            const item = document.createElement('article');
+                            item.className = 'room-public-entry';
+
+                            const informacoes = document.createElement('div');
+                            informacoes.className = 'room-public-info';
+                            const nome = document.createElement('strong');
+                            nome.textContent = sala.nome;
+                            const criador = document.createElement('small');
+                            criador.textContent = `Criada por ${sala.ownerName}`;
+                            informacoes.append(nome, criador);
+
+                            const botao = document.createElement('button');
+                            botao.type = 'button';
+                            botao.className = 'room-public-join';
+                            botao.textContent = 'Entrar';
+                            botao.addEventListener('click', () => {
+                                this.entrarEmSalaPublica(salaSnapshot.id, botao);
+                            });
+                            item.append(informacoes, botao);
+                            lista.append(item);
+                        });
+                    },
+                    error => {
+                        console.error('Não foi possível carregar as salas públicas:', error);
+                        this.setStatusSala(
+                            error?.code === 'permission-denied'
+                                ? 'O Firestore bloqueou a lista pública. Publique as regras atualizadas de firestore.rules.'
+                                : 'Não foi possível carregar as salas públicas. Verifique sua conexão.',
+                            true
+                        );
+                    }
+                );
+            },
+
+            async criarSala(event) {
+                event.preventDefault();
+                if (!this.validarSessaoSala()) return;
+
+                const botao = document.querySelector('#criar-sala-form button[type="submit"]');
+                const nomeInformado = document.getElementById('sala-nome-input').value.trim();
+                const nome = nomeInformado || `Sala de ${this.usuarioAtual || 'Usuário'}`;
+                const ownerName = (this.usuarioAtual || 'Usuário').slice(0, 40);
+                const publica = document.getElementById('sala-publica-input').checked;
+                if (nome.length > 40) {
+                    this.setStatusSala('O nome da sala deve ter no máximo 40 caracteres.', true);
+                    return;
+                }
+                if (botao) botao.disabled = true;
+                this.setStatusSala('Criando sala...');
+
+                try {
+                    const salaRef = doc(collection(db, 'salas'));
+                    const codigo = publica ? null : gerarCodigoSala();
+                    const membroRef = doc(db, 'salas', salaRef.id, 'membros', this.firebaseUid);
+                    const lote = writeBatch(db);
+                    const criadoEm = serverTimestamp();
+
+                    lote.set(salaRef, {
+                        nome,
+                        ownerUid: this.firebaseUid,
+                        ownerName,
+                        publica,
+                        createdAt: criadoEm
+                    });
+                    lote.set(membroRef, {
+                        uid: this.firebaseUid,
+                        nome: ownerName,
+                        joinedAt: criadoEm
+                    });
+                    if (codigo) {
+                        lote.set(doc(db, 'codigosSala', codigo), {
+                            roomId: salaRef.id,
+                            ownerUid: this.firebaseUid,
+                            createdAt: criadoEm
+                        });
+                        lote.set(doc(db, 'salasPrivadas', salaRef.id), {
+                            roomId: salaRef.id,
+                            ownerUid: this.firebaseUid,
+                            codigo
+                        });
+                    }
+                    await lote.commit();
+                    document.getElementById('sala-nome-input').value = '';
+                    document.getElementById('sala-publica-input').checked = false;
+                    await this.carregarSalasCriadas();
+                    try {
+                        await this.abrirSala(salaRef.id);
+                    } catch (error) {
+                        console.error('A sala foi criada, mas não foi possível abri-la:', error);
+                        this.setStatusSala('Sala criada, mas não foi possível abrir o lobby. Verifique as regras e sua conexão.', true);
+                    }
+                } catch (error) {
+                    console.error('Não foi possível criar a sala:', error);
+                    this.setStatusSala(
+                        error?.code === 'permission-denied'
+                            ? 'O Firestore bloqueou a criação. Publique as regras atualizadas de firestore.rules.'
+                            : 'Não foi possível criar a sala. Verifique sua conexão e tente novamente.',
+                        true
+                    );
+                } finally {
+                    if (botao) botao.disabled = false;
+                }
+            },
+
+            async entrarEmSala(event) {
+                event.preventDefault();
+                if (!this.validarSessaoSala()) return;
+
+                const botao = document.querySelector('#entrar-sala-form button[type="submit"]');
+                const codigo = document.getElementById('sala-codigo-input').value
+                    .toUpperCase()
+                    .replace(/[^A-Z0-9]/g, '');
+                const formatoCodigo = new RegExp(`^[${SALA_CODIGO_CARACTERES}]{12}$`);
+                if (!formatoCodigo.test(codigo)) {
+                    this.setStatusSala('Digite um código de sala válido com 12 caracteres.', true);
+                    return;
+                }
+
+                if (botao) botao.disabled = true;
+                this.setStatusSala('Validando código da sala...');
+                const provaRef = doc(db, 'salaEntradas', this.firebaseUid);
+                let provaCriada = false;
+                let provaNaoRemovida = false;
+                let salaId = null;
+
+                try {
+                    await setDoc(provaRef, { codigo });
+                    provaCriada = true;
+                    const codigoSnapshot = await getDoc(doc(db, 'codigosSala', codigo));
+                    if (!codigoSnapshot.exists()) {
+                        this.setStatusSala('Código inválido ou sala indisponível.', true);
+                        return;
+                    }
+
+                    salaId = codigoSnapshot.data().roomId;
+                    const membroRef = doc(db, 'salas', salaId, 'membros', this.firebaseUid);
+                    const membroExistente = await getDoc(membroRef);
+                    if (!membroExistente.exists()) {
+                        await setDoc(membroRef, {
+                            uid: this.firebaseUid,
+                            nome: (this.usuarioAtual || 'Usuário').slice(0, 40),
+                            joinedAt: serverTimestamp()
+                        });
+                    }
+                    document.getElementById('sala-codigo-input').value = '';
+                } catch (error) {
+                    console.error('Não foi possível entrar na sala:', error);
+                    this.setStatusSala(
+                        error?.code === 'permission-denied'
+                            ? 'Código inválido ou acesso bloqueado. Confira o código e se as regras do Firestore foram publicadas.'
+                            : 'Não foi possível entrar na sala. Verifique sua conexão e tente novamente.',
+                        true
+                    );
+                    salaId = null;
+                } finally {
+                    if (provaCriada) {
+                        try {
+                            await deleteDoc(provaRef);
+                        } catch (error) {
+                            console.error('Não foi possível remover a prova temporária de entrada:', error);
+                            provaNaoRemovida = true;
+                        }
+                    }
+                    if (botao) botao.disabled = false;
+                }
+
+                if (salaId) {
+                    try {
+                        await this.abrirSala(salaId);
+                        if (provaNaoRemovida) {
+                            this.setStatusSala('Você entrou, mas não foi possível remover a prova temporária de entrada. Tente novamente.', true);
+                        }
+                    } catch (error) {
+                        console.error('Você entrou na sala, mas o lobby não pôde ser carregado:', error);
+                        this.setStatusSala('Você entrou, mas o lobby não pôde ser carregado. Verifique sua conexão.', true);
+                    }
+                }
+            },
+
+            async entrarEmSalaPublica(salaId, botao) {
+                if (!this.validarSessaoSala()) return;
+                if (botao) botao.disabled = true;
+
+                try {
+                    const salaSnapshot = await getDoc(doc(db, 'salas', salaId));
+                    if (!salaSnapshot.exists() || salaSnapshot.data().publica !== true) {
+                        this.setStatusSala('Esta sala não está mais disponível para entrada pública.', true);
+                        return;
+                    }
+
+                    const membroRef = doc(db, 'salas', salaId, 'membros', this.firebaseUid);
+                    const membroExistente = await getDoc(membroRef);
+                    if (!membroExistente.exists()) {
+                        await setDoc(membroRef, {
+                            uid: this.firebaseUid,
+                            nome: (this.usuarioAtual || 'Usuário').slice(0, 40),
+                            joinedAt: serverTimestamp()
+                        });
+                    }
+                    await this.abrirSala(salaId);
+                } catch (error) {
+                    console.error('Não foi possível entrar na sala pública:', error);
+                    this.setStatusSala(
+                        error?.code === 'permission-denied'
+                            ? 'O Firestore bloqueou a entrada. Publique as regras atualizadas de firestore.rules.'
+                            : 'Não foi possível entrar na sala pública. Verifique sua conexão e tente novamente.',
+                        true
+                    );
+                } finally {
+                    if (botao) botao.disabled = false;
+                }
+            },
+
+            async abrirSalaCriada(salaId) {
+                if (!this.validarSessaoSala()) return;
+                try {
+                    await this.abrirSala(salaId);
+                } catch (error) {
+                    console.error('Não foi possível abrir a sala criada:', error);
+                    this.setStatusSala('Não foi possível abrir esta sala. Verifique sua conexão e tente novamente.', true);
+                }
+            },
+
+            async abrirSala(salaId) {
+                this.limparObservadoresSala();
+                const salaSnapshot = await getDoc(doc(db, 'salas', salaId));
+                if (!salaSnapshot.exists()) throw new Error('A sala não existe ou não está acessível.');
+
+                const sala = salaSnapshot.data();
+                this.salaAtual = { id: salaId, ...sala };
+                document.getElementById('salas-menu-panel').style.display = 'none';
+                document.getElementById('sala-lobby-panel').style.display = 'block';
+                document.getElementById('sala-nome-display').textContent = sala.nome;
+                document.getElementById('sala-criador-display').textContent = sala.ownerName;
+                document.getElementById('sala-codigo-proprietario').style.display = 'none';
+                document.getElementById('sala-codigo-display').textContent = '';
+                document.getElementById('sala-visibilidade-display').textContent = sala.publica
+                    ? 'Sala pública — qualquer pessoa pode entrar sem código.'
+                    : 'Sala privada — é necessário o código de acesso para entrar.';
+                this.setStatusSala('');
+
+                if (sala.ownerUid === this.firebaseUid && !sala.publica) {
+                    try {
+                        const segredo = await getDoc(doc(db, 'salasPrivadas', salaId));
+                        if (!segredo.exists()) throw new Error('O código privado não foi encontrado.');
+                        document.getElementById('sala-codigo-display').textContent =
+                            formatarCodigoSala(segredo.data().codigo);
+                        document.getElementById('sala-codigo-proprietario').style.display = 'block';
+                    } catch (error) {
+                        console.error('Não foi possível carregar o código privado da sala:', error);
+                        this.setStatusSala('Não foi possível carregar o código da sala. Verifique as regras publicadas no Firestore.', true);
+                    }
+                }
+
+                const membros = collection(db, 'salas', salaId, 'membros');
+                const cancelarMembros = onSnapshot(membros, snapshot => {
+                    const lista = document.getElementById('sala-membros-lista');
+                    lista.replaceChildren();
+                    snapshot.forEach(membroSnapshot => {
+                        const item = document.createElement('li');
+                        item.textContent = membroSnapshot.data().nome || 'Usuário';
+                        lista.append(item);
+                    });
+                    document.getElementById('sala-membros-total').textContent = String(snapshot.size);
+                }, error => {
+                    console.error('Não foi possível atualizar os participantes da sala:', error);
+                    this.setStatusSala('Não foi possível atualizar a lista de participantes. Verifique sua conexão.', true);
+                });
+                this.salaUnsubscribers.push(cancelarMembros);
+            },
+
+            voltarDaSala() {
+                this.limparObservadoresSala();
+                this.salaAtual = null;
+                document.getElementById('sala-lobby-panel').style.display = 'none';
+                document.getElementById('salas-menu-panel').style.display = 'block';
+                this.setStatusSala('');
+                this.carregarSalasCriadas();
+            },
+
+            async copiarCodigoSala() {
+                const codigo = document.getElementById('sala-codigo-display').textContent.replace(/-/g, '');
+                try {
+                    await navigator.clipboard.writeText(codigo);
+                    this.setStatusSala('Código copiado. Compartilhe-o apenas com quem deve entrar na sala.');
+                } catch (error) {
+                    console.error('Não foi possível copiar o código da sala:', error);
+                    this.setStatusSala('Não foi possível copiar automaticamente. Selecione e copie o código manualmente.', true);
+                }
             },
             
             atualizarInfosMenu: function() {
