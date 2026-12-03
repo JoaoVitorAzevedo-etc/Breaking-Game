@@ -130,6 +130,14 @@
                 <div class="room-main-panel">
                     <div id="salas-menu-panel">
                         <div class="room-forms">
+                            <form id="entrar-sala-form" class="room-form" onsubmit="app.entrarEmSala(event)">
+                                <h2>Entrar em uma sala privada</h2>
+                                <label for="sala-codigo-input">Código de acesso</label>
+                                <input id="sala-codigo-input" type="text" maxlength="14" autocomplete="off" autocapitalize="characters" placeholder="XXXX-XXXX-XXXX" aria-describedby="sala-codigo-ajuda">
+                                <small id="sala-codigo-ajuda">Peça o código ao criador da sala.</small>
+                                <button class="btn-option" type="submit">Entrar na sala</button>
+                            </form>
+
                             <form id="criar-sala-form" class="room-form" onsubmit="app.criarSala(event)">
                                 <h2>Criar uma sala</h2>
                                 <label for="sala-nome-input">Nome da sala (opcional)</label>
@@ -139,14 +147,6 @@
                                     <span>Tornar pública — qualquer pessoa poderá entrar sem código.</span>
                                 </label>
                                 <button class="btn-option" type="submit">Criar sala</button>
-                            </form>
-
-                            <form id="entrar-sala-form" class="room-form" onsubmit="app.entrarEmSala(event)">
-                                <h2>Entrar em uma sala privada</h2>
-                                <label for="sala-codigo-input">Código de acesso</label>
-                                <input id="sala-codigo-input" type="text" maxlength="14" autocomplete="off" autocapitalize="characters" placeholder="XXXX-XXXX-XXXX" aria-describedby="sala-codigo-ajuda">
-                                <small id="sala-codigo-ajuda">Peça o código ao criador da sala.</small>
-                                <button class="btn-option" type="submit">Entrar na sala</button>
                             </form>
                         </div>
 

@@ -94,7 +94,7 @@ const app = {
             },
             observarVisibilidadeLogo() {
                 const cabecalho = document.querySelector('.brand-header');
-                const telasPermitidas = ['login-screen', 'main-menu', 'config-screen', 'tutorial-intro-screen', 'rooms-screen']
+                const telasPermitidas = ['login-screen', 'main-menu', 'config-screen', 'tutorial-intro-screen']
                     .map(id => document.getElementById(id))
                     .filter(Boolean);
                 const dashboard = document.getElementById('config-screen');
