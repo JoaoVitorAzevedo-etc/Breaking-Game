@@ -17,8 +17,7 @@ import {
     query,
     serverTimestamp,
     setDoc,
-    where,
-    writeBatch
+    where
 } from 'https://www.gstatic.com/firebasejs/10.12.2/firebase-firestore.js';
 import {
     cadastrarComEmailESenha,
@@ -26,6 +25,7 @@ import {
     entrarComEmailESenha,
     encerrarSessaoFirebase,
     firebaseConfigurado,
+    obterUsuarioAtualFirebase,
     observarSessaoInicial,
     salvarPerfilFirestore
 } from './firebase.mjs';
@@ -34,12 +34,30 @@ const SALA_CODIGO_CARACTERES = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
 
 function gerarCodigoSala() {
     const bytes = new Uint8Array(12);
-    crypto.getRandomValues(bytes);
+    if (globalThis.crypto?.getRandomValues) {
+        globalThis.crypto.getRandomValues(bytes);
+    } else {
+        for (let i = 0; i < bytes.length; i += 1) {
+            bytes[i] = Math.floor(Math.random() * 256);
+        }
+    }
     return Array.from(bytes, byte => SALA_CODIGO_CARACTERES[byte % SALA_CODIGO_CARACTERES.length]).join('');
 }
 
 function formatarCodigoSala(codigo) {
     return codigo.match(/.{1,4}/g)?.join('-') || codigo;
+}
+
+function mensagemErroFirestore(error, contexto) {
+    const mensagens = {
+        'permission-denied': 'O Firestore bloqueou a operação. Publique as regras atualizadas de firestore.rules.',
+        unauthenticated: 'Sua sessão expirou. Entre novamente na sua conta.',
+        unavailable: 'O Firestore está indisponível. Verifique sua conexão e tente novamente.',
+        'failed-precondition': 'Os índices ou regras do Firestore não estão configurados corretamente.',
+        'not-found': 'O recurso solicitado não foi encontrado.',
+        'resource-exhausted': 'O limite de acessos ao Firebase foi atingido. Aguarde um momento.'
+    };
+    return mensagens[error?.code] || `${contexto} Verifique sua conexão e tente novamente.`;
 }
 
 //não sei onde estava o erro mas se resolveu sozinho
@@ -731,6 +749,10 @@ const app = {
                     this.setStatusSala('O Firebase não está configurado para acessar as salas.', true);
                     return false;
                 }
+                const usuarioAutenticado = obterUsuarioAtualFirebase();
+                if (usuarioAutenticado && usuarioAutenticado.uid !== this.firebaseUid) {
+                    this.firebaseUid = usuarioAutenticado.uid;
+                }
                 if (!this.firebaseUid) {
                     this.setStatusSala('Entre na sua conta para criar ou acessar salas.', true);
                     return false;
@@ -865,34 +887,32 @@ const app = {
                     const salaRef = doc(collection(db, 'salas'));
                     const codigo = publica ? null : gerarCodigoSala();
                     const membroRef = doc(db, 'salas', salaRef.id, 'membros', this.firebaseUid);
-                    const lote = writeBatch(db);
                     const criadoEm = serverTimestamp();
 
-                    lote.set(salaRef, {
+                    await setDoc(salaRef, {
                         nome,
                         ownerUid: this.firebaseUid,
                         ownerName,
                         publica,
                         createdAt: criadoEm
                     });
-                    lote.set(membroRef, {
+                    await setDoc(membroRef, {
                         uid: this.firebaseUid,
                         nome: ownerName,
                         joinedAt: criadoEm
                     });
                     if (codigo) {
-                        lote.set(doc(db, 'codigosSala', codigo), {
+                        await setDoc(doc(db, 'codigosSala', codigo), {
                             roomId: salaRef.id,
                             ownerUid: this.firebaseUid,
                             createdAt: criadoEm
                         });
-                        lote.set(doc(db, 'salasPrivadas', salaRef.id), {
+                        await setDoc(doc(db, 'salasPrivadas', salaRef.id), {
                             roomId: salaRef.id,
                             ownerUid: this.firebaseUid,
                             codigo
                         });
                     }
-                    await lote.commit();
                     document.getElementById('sala-nome-input').value = '';
                     document.getElementById('sala-publica-input').checked = false;
                     await this.carregarSalasCriadas();
@@ -905,9 +925,7 @@ const app = {
                 } catch (error) {
                     console.error('Não foi possível criar a sala:', error);
                     this.setStatusSala(
-                        error?.code === 'permission-denied'
-                            ? 'O Firestore bloqueou a criação. Publique as regras atualizadas de firestore.rules.'
-                            : 'Não foi possível criar a sala. Verifique sua conexão e tente novamente.',
+                        mensagemErroFirestore(error, 'Não foi possível criar a sala.'),
                         true
                     );
                 } finally {

@@ -33,6 +33,8 @@ export const firebaseConfigurado = () => !Object.values(firebaseConfig).some(val
     typeof valor !== 'string' || valor.startsWith('SUA_') || valor.startsWith('SEU_') || valor === 'ID_DO_SEU_PROJETO'
 );
 
+export const obterUsuarioAtualFirebase = () => auth.currentUser;
+
 const profileWritesByUser = new Map();
 
 export const entrarComEmailESenha = (email, senha) => signInWithEmailAndPassword(auth, email, senha);
