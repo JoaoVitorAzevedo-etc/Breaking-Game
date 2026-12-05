@@ -17,11 +17,13 @@ import {
     query,
     serverTimestamp,
     setDoc,
-    where
+    where,
+    writeBatch
 } from 'https://www.gstatic.com/firebasejs/10.12.2/firebase-firestore.js';
 import {
     cadastrarComEmailESenha,
     carregarPerfilFirestore,
+    db,
     entrarComEmailESenha,
     encerrarSessaoFirebase,
     firebaseConfigurado,
@@ -34,13 +36,12 @@ const SALA_CODIGO_CARACTERES = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
 
 function gerarCodigoSala() {
     const bytes = new Uint8Array(12);
-    if (globalThis.crypto?.getRandomValues) {
-        globalThis.crypto.getRandomValues(bytes);
-    } else {
-        for (let i = 0; i < bytes.length; i += 1) {
-            bytes[i] = Math.floor(Math.random() * 256);
-        }
+    if (!globalThis.crypto?.getRandomValues) {
+        const error = new Error('Este navegador não oferece geração segura de códigos.');
+        error.code = 'crypto-unavailable';
+        throw error;
     }
+    globalThis.crypto.getRandomValues(bytes);
     return Array.from(bytes, byte => SALA_CODIGO_CARACTERES[byte % SALA_CODIGO_CARACTERES.length]).join('');
 }
 
@@ -50,14 +51,31 @@ function formatarCodigoSala(codigo) {
 
 function mensagemErroFirestore(error, contexto) {
     const mensagens = {
-        'permission-denied': 'O Firestore bloqueou a operação. Publique as regras atualizadas de firestore.rules.',
-        unauthenticated: 'Sua sessão expirou. Entre novamente na sua conta.',
-        unavailable: 'O Firestore está indisponível. Verifique sua conexão e tente novamente.',
-        'failed-precondition': 'Os índices ou regras do Firestore não estão configurados corretamente.',
-        'not-found': 'O recurso solicitado não foi encontrado.',
-        'resource-exhausted': 'O limite de acessos ao Firebase foi atingido. Aguarde um momento.'
+        'permission-denied': 'O Firestore negou a operação. Confirme se as regras publicadas correspondem ao projeto Firebase configurado.',
+        unauthenticated: 'O Firebase não reconheceu sua sessão. Saia e entre novamente.',
+        unavailable: 'O Firestore está indisponível. Verifique a conexão ou tente novamente mais tarde.',
+        'failed-precondition': 'O Firestore não está pronto para esta operação. Confirme se o banco de dados está criado e configurado.',
+        'not-found': 'O banco de dados ou recurso solicitado não foi encontrado.',
+        'resource-exhausted': 'O limite de uso do Firebase foi atingido. Aguarde e tente novamente.',
+        'deadline-exceeded': 'A conexão com o Firestore expirou. Tente novamente.',
+        'already-exists': 'O código da sala já existe. Tente criar a sala novamente.',
+        'invalid-argument': 'Os dados enviados para criar a sala são inválidos.',
+        'crypto-unavailable': 'Este navegador não oferece geração segura de códigos. Atualize o navegador ou use um contexto HTTPS.',
+        'auth/network-request-failed': 'Não foi possível conectar ao Firebase Auth. Verifique a conexão.',
+        'auth/user-token-expired': 'Sua sessão expirou. Saia e entre novamente.',
+        'auth/invalid-user-token': 'A sessão Firebase é inválida. Saia e entre novamente.',
+        'auth/operation-not-allowed': 'O método de autenticação usado pelo projeto Firebase está desativado.',
+        'auth/project-not-found': 'O projeto Firebase configurado não foi encontrado.',
+        'auth/invalid-api-key': 'A chave de API do Firebase configurada é inválida.',
+        'auth/app-not-authorized': 'Este domínio não está autorizado para usar o Firebase.',
+        'auth/unauthorized-domain': 'Este domínio não está autorizado no Firebase Authentication.'
     };
-    return mensagens[error?.code] || `${contexto} Verifique sua conexão e tente novamente.`;
+    const mensagem = mensagens[error?.code] || `${contexto} Verifique a conexão e a configuração do Firebase.`;
+    const diagnostico = error?.code
+        || [error?.name, typeof error?.message === 'string' ? error.message.slice(0, 180) : 'erro sem detalhes']
+            .filter(Boolean)
+            .join(': ');
+    return `${mensagem} (diagnóstico: ${diagnostico})`;
 }
 
 //não sei onde estava o erro mas se resolveu sozinho
@@ -750,13 +768,12 @@ const app = {
                     return false;
                 }
                 const usuarioAutenticado = obterUsuarioAtualFirebase();
-                if (usuarioAutenticado && usuarioAutenticado.uid !== this.firebaseUid) {
-                    this.firebaseUid = usuarioAutenticado.uid;
-                }
-                if (!this.firebaseUid) {
+                if (!usuarioAutenticado) {
+                    this.firebaseUid = null;
                     this.setStatusSala('Entre na sua conta para criar ou acessar salas.', true);
                     return false;
                 }
+                this.firebaseUid = usuarioAutenticado.uid;
                 return true;
             },
 
@@ -873,8 +890,10 @@ const app = {
 
                 const botao = document.querySelector('#criar-sala-form button[type="submit"]');
                 const nomeInformado = document.getElementById('sala-nome-input').value.trim();
-                const nome = nomeInformado || `Sala de ${this.usuarioAtual || 'Usuário'}`;
-                const ownerName = (this.usuarioAtual || 'Usuário').slice(0, 40);
+                const nomeUsuario = String(this.usuarioAtual || 'Usuário');
+                const nomePadrao = Array.from(`Sala de ${nomeUsuario}`).slice(0, 40).join('');
+                const nome = nomeInformado || nomePadrao;
+                const ownerName = Array.from(nomeUsuario).slice(0, 40).join('');
                 const publica = document.getElementById('sala-publica-input').checked;
                 if (nome.length > 40) {
                     this.setStatusSala('O nome da sala deve ter no máximo 40 caracteres.', true);
@@ -887,32 +906,34 @@ const app = {
                     const salaRef = doc(collection(db, 'salas'));
                     const codigo = publica ? null : gerarCodigoSala();
                     const membroRef = doc(db, 'salas', salaRef.id, 'membros', this.firebaseUid);
+                    const lote = writeBatch(db);
                     const criadoEm = serverTimestamp();
 
-                    await setDoc(salaRef, {
+                    lote.set(salaRef, {
                         nome,
                         ownerUid: this.firebaseUid,
                         ownerName,
                         publica,
                         createdAt: criadoEm
                     });
-                    await setDoc(membroRef, {
+                    lote.set(membroRef, {
                         uid: this.firebaseUid,
                         nome: ownerName,
                         joinedAt: criadoEm
                     });
                     if (codigo) {
-                        await setDoc(doc(db, 'codigosSala', codigo), {
+                        lote.set(doc(db, 'codigosSala', codigo), {
                             roomId: salaRef.id,
                             ownerUid: this.firebaseUid,
                             createdAt: criadoEm
                         });
-                        await setDoc(doc(db, 'salasPrivadas', salaRef.id), {
+                        lote.set(doc(db, 'salasPrivadas', salaRef.id), {
                             roomId: salaRef.id,
                             ownerUid: this.firebaseUid,
                             codigo
                         });
                     }
+                    await lote.commit();
                     document.getElementById('sala-nome-input').value = '';
                     document.getElementById('sala-publica-input').checked = false;
                     await this.carregarSalasCriadas();
