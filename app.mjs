@@ -1,5 +1,5 @@
 import { registrarDesempenhoGrafico, resumirDesempenhoGrafico } from './graficos.mjs';
-import { parseBancoPerguntas } from './banco-perguntas.mjs';
+import { parseBancoPerguntas, parseQuestoesModulos } from './banco-perguntas.mjs';
 import { reduzirPontos } from './game/pontuacao.mjs';
 import {
     componentes as componentesMisturas,
@@ -92,6 +92,7 @@ const app = {
             // --------------------------------------
             perguntaAtualIdx: 0,
             bancoPerguntas: null,
+            bancoModulos: null,
             bancoPerguntasPromise: null,
             gameState: { 
                 nivelAtual: 1, 
@@ -105,6 +106,8 @@ const app = {
             auxiliarSelecionado: null,
             nivelPendente: null,
             tagPendente: null,
+            ordemFasePendente: null,
+            ordemFaseAtual: null,
             sons: {},
             desempenhoChart: null,
             graficosMinigameChart: null,
@@ -115,6 +118,11 @@ const app = {
             origemMinigames: 'tabela',
             salaAtual: null,
             salaUnsubscribers: [],
+            salaAtividades: [],
+            salaMembros: [],
+            conclusoesAtividadeUnsubscribers: new Map(),
+            atividadeEmEdicao: null,
+            atividadeEmAndamento: null,
             salasPublicasUnsubscribe: null,
 
             observarVisibilidadeMenu() {
@@ -311,9 +319,9 @@ const app = {
                     { nome: "Mente Brilhante", icone: "⭐", descricao: "Acumule um total de 125 pontos em sua jornada.", pontos: 100 },
                     { nome: "Aprendiz Consistente", icone: "📈", descricao: "Complete 5 fases seguidas com 4 ou mais acertos!", pontos: 500 },
                     { nome: "Inteligência Pura", icone: "🧠", descricao: "Complete 5 fases sem usar nenhuma dica!", pontos: 150 },
-                    { nome: "Mestre da Química Básica", icone: "📚", descricao: "Desbloqueie todas as fases do Módulo 1: Química Básica!", pontos: 100 },
-                    { nome: "Sábio Físico-Químico", icone: "🔬", descricao: "Desbloqueie todas as fases do Módulo 2: Físico-Química!", pontos: 100 },
-                    { nome: "Gênio da Química Orgânica", icone: "🧪", descricao: "Desbloqueie todas as fases do Módulo 3: Química Orgânica!", pontos: 100 },
+                    { nome: "Mestre da Química Básica", icone: "📚", descricao: "Conclua as fases jogáveis do Módulo 2: Química básica.", pontos: 100 },
+                    { nome: "Sábio Físico-Químico", icone: "🔬", descricao: "Conclua as fases jogáveis do Módulo 3: Físico-química.", pontos: 100 },
+                    { nome: "Gênio da Química Orgânica", icone: "🧪", descricao: "Conclua as fases jogáveis do Módulo 4: Química orgânica.", pontos: 100 },
                     { nome: "Vencedor de Desafios", icone: "🎯", descricao: "Complete a 10ª fase (Cinética Química)!", pontos: 120 },
                     { nome: "Químico Impecável", icone: "✨", descricao: "Gabarite uma fase a partir do Módulo 2!", pontos: 100 },
                     { nome: "Lenda Viva", icone: "👑", descricao: "Acumule um total de 250 pontos em sua jornada!", pontos: 100 },
@@ -374,19 +382,28 @@ const app = {
             },
             carregarBancoPerguntas() {
                 if (!this.bancoPerguntasPromise) {
-                    this.bancoPerguntasPromise = fetch(new URL('./perguntas.md', import.meta.url))
-                        .then(resposta => {
-                            if (!resposta.ok) throw new Error(`Falha ao carregar perguntas.md: HTTP ${resposta.status}`);
-                            return resposta.text();
-                        })
-                        .then(markdown => {
-                            this.bancoPerguntas = parseBancoPerguntas(markdown);
-                            return this.bancoPerguntas;
-                        })
-                        .catch(error => {
-                            this.bancoPerguntasPromise = null;
-                            throw error;
-                        });
+                    this.bancoPerguntasPromise = Promise.all([
+                        fetch(new URL('./perguntas.md', import.meta.url)),
+                        fetch(new URL('./modulos/questoes_quimica_modulo_1_breaking_game.md', import.meta.url)),
+                        fetch(new URL('./modulos/questoes_quimica_modulo_2_breaking_game.md', import.meta.url))
+                    ]).then(async ([respostaBanco, respostaModulo1, respostaModulo2]) => {
+                        if (!respostaBanco.ok) throw new Error(`Falha ao carregar perguntas.md: HTTP ${respostaBanco.status}`);
+                        if (!respostaModulo1.ok) throw new Error(`Falha ao carregar questões do módulo 1: HTTP ${respostaModulo1.status}`);
+                        if (!respostaModulo2.ok) throw new Error(`Falha ao carregar questões do módulo 2: HTTP ${respostaModulo2.status}`);
+
+                        const [markdownBanco, markdownModulo1, markdownModulo2] = await Promise.all([
+                            respostaBanco.text(), respostaModulo1.text(), respostaModulo2.text()
+                        ]);
+                        this.bancoPerguntas = parseBancoPerguntas(markdownBanco);
+                        this.bancoModulos = {
+                            ...parseQuestoesModulos(markdownModulo1),
+                            ...parseQuestoesModulos(markdownModulo2)
+                        };
+                        return this.bancoPerguntas;
+                    }).catch(error => {
+                        this.bancoPerguntasPromise = null;
+                        throw error;
+                    });
                 }
                 return this.bancoPerguntasPromise;
             },
@@ -395,8 +412,22 @@ const app = {
                 return ['facil', 'medio', 'dificil', 'vestibular'].includes(dificuldade) ? dificuldade : 'facil';
             },
             obterPerguntasNivel(nivel) {
+                const dificuldade = this.obterDificuldadeSelecionada();
                 if (Number(nivel) === 14) return this.questoes.nivel14;
-                return this.bancoPerguntas?.fases[nivel]?.[this.obterDificuldadeSelecionada()];
+
+                const topicosPorFase = {
+                    1: '1.3',
+                    5: '1.2',
+                    2: '2.4',
+                    3: '2.4',
+                    4: '2.4'
+                };
+                const topicoModulo = topicosPorFase[Number(nivel)];
+                if (topicoModulo) {
+                    return this.bancoModulos?.[topicoModulo]?.[dificuldade]
+                        || this.bancoPerguntas?.fases[nivel]?.[dificuldade];
+                }
+                return this.bancoPerguntas?.fases[nivel]?.[dificuldade];
             },
             atualizarInterfaceDificuldade() {
                 const dificuldade = this.obterDificuldadeSelecionada();
@@ -451,31 +482,45 @@ const app = {
 
             curriculo: [
                 {
-                    titulo: "Módulo 1: Química Básica",
+                    titulo: "Módulo 1: Matéria, Energia e Laboratório",
                     fases: [
-                        { id: 1, tag: "1.1", nome: "Separação de misturas" },
-                        { id: 2, tag: "1.2", nome: "Forças intermoleculares" },
-                        { id: 3, tag: "1.3", nome: "Polaridade" },
-                        { id: 4, tag: "1.4", nome: "Ligações químicas" },
-                        { id: 5, tag: "1.5", nome: "Propriedades da matéria" }
+                        { tag: "1.1", nome: "Matéria, energia e transformações" },
+                        { id: 5, ordem: 1, tag: "1.2", nome: "Estados físicos e mudanças de fase" },
+                        { id: 1, ordem: 2, tag: "1.3", nome: "Métodos de separação de misturas" },
+                        { tag: "1.4", nome: "Laboratório: vidrarias, medição e segurança" }
                     ]
                 },
                 {
-                    titulo: "Módulo 2: Físico-Química",
+                    titulo: "Módulo 2: Átomos, Tabela Periódica e Ligações",
                     fases: [
-                        { id: 6, tag: "2.1", nome: "Estequiometria" },
-                        { id: 7, tag: "2.2", nome: "Soluções" },
-                        { id: 8, tag: "2.3", nome: "Eletroquímica" },
-                        { id: 9, tag: "2.4", nome: "Termoquímica" },
-                        { id: 10, tag: "2.5", nome: "Cinética química" }
+                        { tag: "2.1", nome: "Modelos atômicos" },
+                        { tag: "2.2", nome: "Estrutura atômica e semelhanças" },
+                        { tag: "2.3", nome: "Tabela periódica e propriedades periódicas" },
+                        { id: 4, ordem: 3, tag: "2.4", nome: "Ligações químicas e intermoleculares" },
+                        { id: 3, ordem: 4, tag: "2.4", nome: "Polaridade molecular" },
+                        { id: 2, ordem: 5, tag: "2.4", nome: "Forças intermoleculares" },
+                        { tag: "2.5", nome: "Funções inorgânicas" }
                     ]
                 },
                 {
-                    titulo: "Módulo 3: Química Orgânica",
+                    titulo: "Módulo 3: Química e suas Transformações",
                     fases: [
-                        { id: 11, tag: "3.1", nome: "Funções orgânicas" },
-                        { id: 12, tag: "3.2", nome: "Reações orgânicas" },
-                        { id: 13, tag: "3.3", nome: "Isomeria e propriedades" }
+                        { id: 12, ordem: 6, tag: "3.1", nome: "Reações químicas" },
+                        { id: 6, ordem: 7, tag: "3.2", nome: "Estequiometria" },
+                        { id: 7, ordem: 8, tag: "3.3", nome: "Soluções" },
+                        { id: 8, ordem: 9, tag: "3.4", nome: "Eletroquímica" },
+                        { id: 9, ordem: 10, tag: "3.5", nome: "Termoquímica" },
+                        { id: 10, ordem: 11, tag: "3.6", nome: "Cinética química" },
+                        { tag: "3.7", nome: "Equilíbrio químico" }
+                    ]
+                },
+                {
+                    titulo: "Módulo 4: Química Orgânica e Biomoléculas",
+                    fases: [
+                        { id: 11, ordem: 12, tag: "4.1", nome: "Química orgânica: conceitos e fundamentos" },
+                        { id: 13, ordem: 13, tag: "4.2", nome: "Isomeria" },
+                        { tag: "4.3", nome: "Polímeros" },
+                        { tag: "4.4", nome: "Bioquímica" }
                     ]
                 },
                 {
@@ -488,74 +533,74 @@ const app = {
 
             conceitos: {
                 nivel1: {
-                    professor: "Olá! Nesta fase, vamos estudar <strong>Separação de Misturas</strong>. Existem vários métodos para separar componentes de uma mistura, e cada um é escolhido conforme o estado físico dos componentes. Os principais são: <strong>Filtração</strong> (separa sólidos de líquidos), <strong>Destilação</strong> (separa líquidos com pontos de ebulição diferentes), <strong>Decantação</strong> (usa a diferença de densidade), <strong>Catação</strong> (separação manual) e <strong>Centrifugação</strong> (usa força centrífuga).",
-                    assistente: "Na prática do laboratório, a escolha do método depende do que você precisa separar! Se tem sólido e líquido, use filtração com papel de filtro. Se são dois líquidos, destile aquecendo. Se é sólido mais denso em água, decante deixando o pesado no fundo. Catação é quando você separa com a mão (tipo catar feijão). E centrifugação acelera a decantação girando rápido!",
-                    conselheiro: "Pense logicamente: cada substância tem propriedades! Tamanho diferente? Separe por peneira ou filtração. Densidade diferente? Deixe em repouso (decantação) ou gire (centrifugação). Ponto de ebulição diferente? Aqueça e destile. O segredo é identificar qual propriedade diferencia seus componentes e escolher o método certo."
+                    professor: "Nesta fase, estudamos <strong>separação de misturas</strong>. Misturas heterogêneas têm duas ou mais fases e podem ser separadas por catação, peneiração, filtração, decantação, levigação, centrifugação ou separação magnética. Misturas homogêneas podem exigir evaporação ou destilação.",
+                    assistente: "Antes de escolher o método, identifique o número de fases e a propriedade que diferencia os componentes. Tamanho indica peneiração ou filtração; densidade indica decantação ou levigação; magnetismo indica separação magnética; pontos de ebulição diferentes indicam destilação.",
+                    conselheiro: "Relacione cada técnica à propriedade física usada. Água e óleo podem ser separados por decantação, água e sal por evaporação ou destilação simples, e líquidos com pontos de ebulição próximos por destilação fracionada."
                 },
                 nivel2: {
-                    professor: "Bem-vindo à fase de <strong>Forças Intermoleculares</strong>! Estas são as forças que mantêm as moléculas unidas. Existem três tipos principais: <strong>Forças de London</strong> (mais fracas, entre moléculas apolares), <strong>Dipolo-Dipolo</strong> (entre moléculas polares), e <strong>Ligações de Hidrogênio</strong> (mais fortes, quando H está ligado a O, N ou F). Quanto mais forte a intermolecular, maior o ponto de ebulição!",
-                    assistente: "No laboratório, você nota que algumas substâncias fervem fácil (como gasolina) e outras custam mais (como água). Por quê? Forças fracas (London) = baixo ponto de ebulição. Forças fortes (Hidrogênio) = alto ponto de ebulição. A água ferve a 100°C porque tem ligações de hidrogênio super fortes!",
-                    conselheiro: "Conecte os conceitos: moléculas apolares (sem carga) têm só forças de London - fracas. Moléculas polares têm dipolo-dipolo - médias. Moléculas com H ligado a O, N ou F fazem ligações de H - as mais fortes! Quanto mais forte a ligação, mais energia (calor) é preciso para separar as moléculas."
+                    professor: "Nesta fase, estudamos as <strong>forças intermoleculares</strong>. Moléculas apolares apresentam forças de London; moléculas polares apresentam dipolo-dipolo; e ligações de hidrogênio aparecem quando H está ligado a F, O ou N.",
+                    assistente: "As forças também explicam pontos de fusão e ebulição. A ordem geral de intensidade é: ligação de hidrogênio, dipolo-dipolo e London. Quanto mais intensa a interação entre moléculas, maior tende a ser a energia necessária para separar as partículas.",
+                    conselheiro: "Identifique primeiro a polaridade da molécula e os átomos ligados ao hidrogênio. Depois compare a força mais intensa presente em cada substância para prever suas propriedades físicas."
                 },
                 nivel3: {
-                    professor: "Chegamos à <strong>Polaridade Molecular</strong>! Uma molécula é polar quando tem um desequilíbrio de carga (um lado mais positivo, outro mais negativo). Isso depende de dois fatores: <strong>Diferença de eletronegatividade</strong> entre os átomos E <strong>Geometria da molécula</strong>. Se os vetores se anulam (geometria linear), a molécula é apolar. Se não se anulam (angular, tetraédrica assimétrica), é polar!",
-                    assistente: "Na prática: água (H2O) é polar porque tem geometria angular e os dipolos não se anulam. CO2 é apolar porque é linear e os vetores se cancelam. Essa propriedade explica por que 'semelhante dissolve semelhante' - água (polar) dissolve sal (polar), mas não dissolve óleo (apolar)!",
-                    conselheiro: "Lógica importante: eletronegatividade + geometria = polaridade. Se a molécula é simétrica, os vetores se anulam (apolar). Se é assimétrica, há dipolo resultante (polar). Visualmente: linear = pode ser apolar, angular = geralmente polar, tetraédrica simétrica = apolar, tetraédrica assimétrica = polar!"
+                    professor: "A <strong>polaridade molecular</strong> depende da diferença de eletronegatividade entre os átomos e da geometria da molécula. A soma vetorial dos dipolos pode ser nula em estruturas simétricas ou apresentar resultado diferente de zero em estruturas assimétricas.",
+                    assistente: "Água é polar por sua geometria angular. CO₂ é apolar porque é linear e seus dipolos se anulam. CCl₄ é apolar pela simetria tetraédrica; CHCl₃ é polar porque a substituição quebra essa simetria.",
+                    conselheiro: "Faça dois passos: analise as diferenças de eletronegatividade e depois a geometria. Solventes polares dissolvem solutos polares ou iônicos com melhor afinidade; substâncias apolares tendem a dissolver outras substâncias apolares."
                 },
                 nivel4: {
-                    professor: "Nesta fase, exploramos as <strong>Ligações Químicas</strong>! Existem três tipos principais: <strong>Ligação Iônica</strong> (transferência de elétrons entre Metal e Não-Metal), <strong>Ligação Covalente</strong> (compartilhamento de elétrons entre Não-Metais), e <strong>Ligação Metálica</strong> (nuvem de elétrons em metais). A <strong>Regra do Octeto</strong> explica que átomos buscam 8 elétrons na valência para estabilidade.",
-                    assistente: "Em reações reais: Metal + Não-Metal = Iônico (NaCl, MgO). Não-Metal + Não-Metal = Covalente (H2O, CO2). Em metais, os elétrons fluem livremente como em um 'mar' - por isso conduzem eletricidade! Lembre-se: octeto = 8 elétrons na última camada = estável como um gás nobre.",
-                    conselheiro: "Pense na tendência dos átomos: todos querem ser estáveis como gases nobres. Metais doam elétrons (ficam positivos). Não-metais recebem (ficam negativos). A atração entre cargas opostas cria a ligação iônica. Se compartilham, é covalente. O padrão está em reconhecer os padrões nas reações!"
+                    professor: "Os átomos formam ligações para alcançar maior estabilidade. Na <strong>ligação iônica</strong>, elétrons são transferidos; na <strong>covalente</strong>, são compartilhados; e na <strong>metálica</strong>, elétrons estão deslocalizados em um mar de elétrons.",
+                    assistente: "Metal com ametal tende à ligação iônica, ametais entre si tendem à covalente e átomos metálicos formam ligação metálica. A regra do octeto é uma referência geral, mas existem exceções, como BF₃.",
+                    conselheiro: "Identifique a natureza dos elementos envolvidos. Depois relacione o tipo de ligação às propriedades: compostos iônicos formam sólidos cristalinos, metais são maleáveis e conduzem eletricidade, e moléculas covalentes podem apresentar diferentes forças intermoleculares."
                 },
                 nivel5: {
-                    professor: "Bem-vindo ao estudo das <strong>Propriedades da Matéria</strong>! Classificamos em <strong>Extensivas</strong> (dependem da quantidade: massa, volume, peso) e <strong>Intensivas</strong> (independem: densidade, ponto de fusão, ponto de ebulição). Também temos <strong>Mudanças de Estado Físico</strong>: Fusão (sólido→líquido), Ebulição (líquido→gás), Sublimação (sólido→gás direto), e seus inversos.",
-                    assistente: "Na prática: densidade = massa/volume é intensiva (1g de ouro e 10g têm mesma densidade). Ponto de fusão do gelo é sempre 0°C, não importa quanto gelo tenha (intensiva). Sublimação: gelo seco vira gás sem passar por líquido! Isso impressiona no lab, mas é química pura.",
-                    conselheiro: "Lembrete lógico: extensiva varia com a quantidade (E de extenso). Intensiva não varia (I de independente). Fenômenos químicos mudam a natureza (nova substância). Físicos apenas mudam estado sem formar nova substância. Identifique o padrão: mudança de estado = físico; formação de novo composto = químico."
+                    professor: "As propriedades físicas da matéria podem ser extensivas, quando dependem da quantidade, ou intensivas, quando não dependem dela. Mudanças de estado incluem fusão, vaporização, condensação, solidificação e sublimação.",
+                    assistente: "A massa e o volume são extensivas. Densidade, ponto de fusão e ponto de ebulição são intensivas. Sólidos têm forma e volume definidos, líquidos têm volume definido e forma variável, e gases têm forma e volume variáveis.",
+                    conselheiro: "Observe o sentido da mudança e a quantidade de calor envolvida. Roupa secando é evaporação, água fervendo é ebulição, gotículas na tampa da panela são condensação e gelo seco é sublimação."
                 },
                 nivel6: {
-                    professor: "Entramos em <strong>Estequiometria</strong>! Este é o cálculo das proporções entre reagentes e produtos. Começamos com <strong>Massa Molar</strong> (soma das massas atômicas dos elementos em uma molécula), <strong>Mol</strong> (unidade que relaciona número de partículas), e <strong>Coeficientes Estequiométricos</strong> (os números na frente das fórmulas que mostram as proporções). Volume molar é 22,4 L para 1 mol de gás nas CNTP.",
-                    assistente: "No laboratório, you PRECISA de estequiometria para calcular reagentes! Se uma reação precisa de 2 mols de H2 para 1 mol de O2, você deve pesar e medir as quantidades corretas. Reagente limitante é aquele que acaba primeiro, determinando a quantidade máxima de produto. Sempre sobra reagente em excesso!",
-                    conselheiro: "Pense: química é proporção! Os números na equação (coeficientes) dizem a relação entre mols. Para encontrar gramas, multiplique mols pela massa molar. Para encontrar volume de gás, multiplique mols por 22,4L. Identifique qual reagente é limitante (aquele com menor proporção molar) e ele controla tudo!"
+                    professor: "A <strong>estequiometria</strong> calcula as quantidades de reagentes e produtos usando uma equação balanceada. Os coeficientes representam proporções em mols; um mol contém aproximadamente 6,02 × 10²³ partículas.",
+                    assistente: "Converta os dados em mols, aplique a proporção dos coeficientes e transforme o resultado em massa, volume ou número de partículas. Nas CNTP, um mol de gás ocupa 22,4 L.",
+                    conselheiro: "Compare reagentes pela mesma unidade molar. O reagente limitante determina o máximo de produto; reagente em excesso sobra. Considere pureza e rendimento quando forem informados no problema."
                 },
                 nivel7: {
-                    professor: "Bem-vindo ao estudo de <strong>Soluções</strong>! Uma solução é uma mistura homogênea de soluto (o que se dissolve) e solvente (o que dissolve, geralmente água). <strong>Solubilidade</strong> é a quantidade máxima de soluto que o solvente consegue dissolver. <strong>Concentração</strong> mede quanto soluto tem na solução. <strong>Molaridade (M)</strong> é mols de soluto por litro de solução. <strong>Diluição</strong> aumenta o volume sem adicionar mais soluto.",
-                    assistente: "Na prática: sal dissolvido em água forma uma solução (homogênea). Se você adiciona mais sal que o máximo solúvel, fica saturada + precipitado. Para diluir, adiciona mais solvente. A fórmula importante: M₁V₁ = M₂V₂. Se conhece a molaridade inicial e volume, pode calcular a diluição!",
-                    conselheiro: "Lógica simples: soluto é o que desaparece visualmente (dissolvido). Solvente é a maior parte. Molaridade conta mols em um litro. Diluição dilui sem mudar a quantidade de soluto - o soluto fica mais espalhado! Saturation = máximo permitido. Além disso, fica supersaturada (instável) ou com precipitado."
+                    professor: "Uma <strong>solução</strong> é uma mistura homogênea formada por soluto e solvente. Concentração expressa a quantidade de soluto em relação à solução total.",
+                    assistente: "A molaridade é M = n/V, com volume em litros. Porcentagens podem comparar massa do soluto com massa da solução ou volume do soluto com volume da solução. Na diluição, usa-se M₁V₁ = M₂V₂.",
+                    conselheiro: "Diferencie volume de solvente e volume final da solução. Para preparar uma solução, dissolve-se o soluto e completa-se o volume até a marca indicada, não apenas adicionam-se os volumes dos componentes."
                 },
                 nivel8: {
-                    professor: "Entramos em <strong>Eletroquímica</strong>! Aqui estudamos reações que envolvem transferência de elétrons. <strong>Pilha</strong> produz energia elétrica de uma reação química espontânea. <strong>Ânodo</strong> é onde ocorre oxidação (perda de elétrons), <strong>Cátodo</strong> é onde ocorre redução (ganho de elétrons). <strong>Eletrólise</strong> é o oposto: usa energia elétrica para forçar uma reação não espontânea.",
-                    assistente: "No laboratório, a pilha tem dois compartimentos: ânodo (lado negativo) e cátodo (lado positivo). Os elétrons fluem do ânodo (que perde) para o cátodo (que ganha). A ponte salina mantém o equilíbrio de íons. Em eletrólise, você conecta uma bateria externa para forçar uma reação - é como fazer o inverso da pilha!",
-                    conselheiro: "Memorize: OIL RIG (Oxidação = Perda de elétrons, Redução = Ganho). Ânodo = oxidação (perde elétrons). Cátodo = reduction (ganha elétrons). Pilha: espontânea, produz energia. Eletrólise: forçada, consome energia. Ferrugem é oxidação não desejada de metal. Corrosão é oxidação + ambientes úmidos/ácidos."
+                    professor: "A <strong>eletroquímica</strong> relaciona reações químicas e eletricidade. Oxidação é perda de elétrons e redução é ganho de elétrons. O ânodo realiza oxidação e o cátodo realiza redução.",
+                    assistente: "Uma pilha é uma célula galvânica espontânea que gera energia elétrica. Uma célula eletrolítica usa uma fonte externa para forçar uma reação não espontânea. A ponte salina mantém o equilíbrio elétrico entre os compartimentos.",
+                    conselheiro: "Identifique a reação em cada eletrodo e o sentido do fluxo eletrônico. Em uma pilha, elétrons percorrem o circuito externo do ânodo ao cátodo. O potencial da célula pode ser obtido pela diferença Ecátodo − Eânodo."
                 },
                 nivel9: {
-                    professor: "<strong>Termoquímica</strong> estuda a energia nas reações! <strong>Reações Exotérmicas</strong> liberam calor (ΔH negativo). <strong>Reações Endotérmicas</strong> absorvem calor (ΔH positivo). <strong>Entalpia (H)</strong> é o conteúdo energético. <strong>Energia de Ativação</strong> é a barreira inicial que precisa ser superada. <strong>Quebrar ligações</strong> sempre consome energia (endotérmico). <strong>Formar ligações</strong> sempre libera energia (exotérmico).",
-                    assistente: "No laboratório, você sente a diferença! Combustão é exotérmica - arde e esquenta. Gelo derretendo é endotérmico - precisa de calor. Se a reação libera mais calor do que precisa para começar, é espontânea e exotérmica. Se precisa de mais calor do que libera, é endotérmica e menos espontânea.",
-                    conselheiro: "Lógica energética: quebrar ligações = custo de energia. Fazer ligações = ganho de energia. Se o ganho > custo, é exotérmico (libera calor). Se custo > ganho, é endotérmico (absorve calor). Energia de ativação é como uma 'montanha' que precisa transpor - catalisadores diminuem essa montanha!"
+                    professor: "A <strong>termoquímica</strong> estuda o calor absorvido ou liberado nas reações. Reações exotérmicas têm ΔH negativo e liberam calor; reações endotérmicas têm ΔH positivo e absorvem calor.",
+                    assistente: "Quebrar ligações absorve energia e formar ligações libera energia. Pela Lei de Hess, a entalpia depende dos estados inicial e final, não do caminho. Ao inverter uma equação, o sinal de ΔH também é invertido.",
+                    conselheiro: "Na Lei de Hess, ajuste as equações fornecidas e some as entalpias correspondentes. Em cálculos por ligações, estime ΔH pela diferença entre energia das ligações quebradas e energia das ligações formadas."
                 },
                 nivel10: {
-                    professor: "Nesta fase, aprendemos sobre <strong>Cinética Química</strong> - velocidade das reações! <strong>Teoria das Colisões</strong> diz que reações precisam de: choques entre moléculas, orientação correta e energia mínima. <strong>Fatores que aceleram</strong>: aumento de temperatura, aumento de superfície, aumento de concentração, e <strong>Catalisadores</strong> (diminuem energia de ativação sem serem consumidos).",
-                    assistente: "Na prática: carne cozinha mais rápido se picada (mais área). Reação arde mais rápido se aquecida. Enzimas são catalizadores naturais - fazem reações biológicas possíveis em temperatura corporal! Catalizadores entram e saem da reação - não mudam, apenas facilitam.",
-                    conselheiro: "Velocidade da reação depende de COLISÕES EFETIVAS. Mais colisões = reação mais rápida. Aumentar temperatura = moléculas colidem mais vezes com mais energia. Aumentar concentração = mais moléculas, mais colisões. Aumentar área = mais contato, mais colisões. Catalizador = diminui a energia necessária (caminho mais fácil)."
+                    professor: "A <strong>cinética química</strong> estuda a velocidade das reações. Pela teoria das colisões, as partículas precisam colidir com orientação adequada e energia mínima para produzir uma reação efetiva.",
+                    assistente: "Aumento de concentração, temperatura e superfície de contato podem aumentar a velocidade. Catalisadores oferecem um caminho com menor energia de ativação e não são consumidos na reação global.",
+                    conselheiro: "Analise como o fator muda o número ou a eficácia das colisões. Temperatura eleva energia e frequência de colisões; concentração aumenta o número de colisões; área exposta aumenta o contato; catalisador reduz a barreira energética."
                 },
                 nivel11: {
-                    professor: "Bem-vindo à <strong>Química Orgânica</strong> - o estudo do carbono! <strong>Funções Orgânicas</strong> são grupos de moléculas com propriedades semelhantes. Os principais: <strong>Álcoois (-OH)</strong>, <strong>Aldeídos (-CHO)</strong>, <strong>Cetonas (-CO-)</strong>, <strong>Ácidos Carboxílicos (-COOH)</strong>, <strong>Éteres (-O-)</strong>, <strong>Ésteres (-COO-)</strong>, <strong>Amidas (-CONH-)</strong>. O nome da molécula começa com prefixo (número de C) e sufixo (função).",
-                    assistente: "No laboratório, você identifica funções pelo grupo característico! -OH vira álcool. -CHO é aldeído (aldoxo). -CO- em meio de cadeia é cetona. -COOH é ácido (carboxílico). Éteres não reagem tanto. Ésteres têm cheiro agradável (como banana). A nomenclatura segue: prefixo (quantos C) + sufixo (qual função).",
-                    conselheiro: "Padrão importante: cada função tem um grupo específico! Aprenda a identificar os grupos funcionais na estrutura. Prefixo: Met(1), Et(2), Prop(3), But(4), Pent(5)... Sufixo: -ol (álcool), -al (aldeído), -ona (cetona), -oico (ácido). Combine: metanol = 1 carbono + álcool = CH3OH."
+                    professor: "A <strong>Química Orgânica</strong> estuda compostos do carbono. O carbono forma quatro ligações e pode produzir cadeias abertas, fechadas, ramificadas ou com heteroátomos, além de ligações simples, duplas e triplas.",
+                    assistente: "Hidrocarbonetos possuem somente carbono e hidrogênio. Funções como álcool, aldeído, cetona, ácido carboxílico e amina são identificadas por grupos característicos. A nomenclatura IUPAC combina prefixo, infixo e sufixo.",
+                    conselheiro: "Classifique a cadeia pelos critérios de disposição, ramificação, saturação e natureza dos átomos. Depois identifique o grupo funcional e use o nome para reconstruir a estrutura ou a estrutura para nomear o composto."
                 },
                 nivel12: {
-                    professor: "<strong>Reações Orgânicas</strong> modificam moléculas orgânicas! Principais tipos: <strong>Combustão</strong> (queima produzindo CO2 + H2O), <strong>Esterificação</strong> (ácido + álcool = éster), <strong>Adição</strong> (quebra de dupla ligação para adicionar átomos), <strong>Saponificação</strong> (hidrólise de gordura = sabão), <strong>Polimerização</strong> (monômeros unem formando polímeros como plástico).",
-                    assistente: "Na prática do laboratório: combustão completa libera muita energia - por isso combustíveis funcionam! Esterificação faz óleos e gorduras. Sabão é feito saponificando óleo com base (NaOH) - reação química que mudou a história! Plástico é polímero: moléculas pequenas ligam formando cadeias gigantes.",
-                    conselheiro: "Reconheça as reações pela mudança: combustão = aquecimento + O2 = CO2 + H2O. Esterificação = + álcool = éster + água. Adição = dupla ligação abre = novos grupos entram. Saponificação = gordura + base = sabão + glicerol. Polimerização = monômeros ligam = cadeia longa."
+                    professor: "As <strong>reações químicas</strong> transformam reagentes em produtos e são representadas por equações balanceadas. Síntese, decomposição, simples troca e dupla troca são os principais padrões gerais.",
+                    assistente: "A conservação da massa exige o mesmo número de átomos em ambos os lados da equação. Reações podem apresentar mudança de cor, formação de gás ou precipitado. Ajuste os coeficientes sem alterar as fórmulas químicas.",
+                    conselheiro: "Classifique pelo padrão dos reagentes e produtos, balanceie a equação e relacione evidências experimentais à representação química. Em síntese formam-se produtos; em decomposição um composto se divide."
                 },
                 nivel13: {
-                    professor: "Finalizamos com <strong>Isomeria</strong> - moléculas diferentes com mesma fórmula molecular! Tipos: <strong>Isomeria Plana</strong> (diferente sequência de átomos), <strong>Isomeria Geométrica</strong> (CIS/TRANS em torno de dupla ligação), <strong>Isomeria Óptica</strong> (carbono quiral = 4 grupos diferentes, produz duas formas espelhadas). <strong>Tautomeria</strong> é equilíbrio dinâmico entre duas formas (ceto-enólico).",
-                    assistente: "No laboratório, isômeros são COMPOSTOS DIFERENTES com propriedades diferentes, apesar da mesma fórmula! Etanol (álcool) e metoximetano (éter) são isômeros - mas comportamentos completamente diferentes! Isomeria óptica: moléculas que são imagem espelhada (como mãos) afetam luz polarizada diferente.",
-                    conselheiro: "Isomeria é sobre ARRANJO! Mesmos átomos, ordem diferente = propriedades diferentes. Carbono quiral (4 ligações diferentes) cria estereoisômeros - muito importante em medicamentos e moléculas biológicas! CIS/TRANS: mesmo lado (CIS) vs. lados opostos (TRANS) muda tudo - exemplo: manteigas diferem nisso!"
+                    professor: "<strong>Isômeros</strong> têm a mesma fórmula molecular, mas estruturas diferentes. A isomeria pode ser plana, pela conectividade dos átomos, ou espacial, pelo arranjo tridimensional.",
+                    assistente: "Na isomeria plana aparecem cadeia, função, posição e compensação. Na isomeria geométrica, cis e trans diferem pela disposição ao redor de uma ligação dupla ou anel. Na isomeria óptica, enantiômeros são imagens no espelho não superponíveis.",
+                    conselheiro: "Identifique primeiro se a diferença está na conectividade ou no espaço. Para reconhecer um carbono quiral, procure quatro ligantes diferentes. Misturas racêmicas contêm quantidades iguais de enantiômeros e não apresentam atividade óptica líquida."
                 },
                 nivel14: {
-                    professor: "<strong>PROVA FINAL - REVISÃO ABRANGENTE!</strong> Esta é la última fase do Breaking Game! Aqui reunimos conceitos de TODOS os módulos em um único desafio. Você enfrentará perguntas que exigem integração de conhecimentos: desde separação de misturas até isomeria de moléculas orgânicas. Este é seu momento de demonstrar o domínio completo de Química!",
-                    assistente: "Você chegou no final! Este é um desafio onde você precisa de TUDO que aprendeu. Não há auxiliares aqui - você está sozinho em campo! Use a memória, a lógica prática e os padrões que observou em cada laboratório. Se conseguir passar, você é um verdadeiro químico!",
-                    conselheiro: "Momento da verdade! A inteligência química está em reconhecer PADRÕES e CONEXÕES. Cada pergunta testa sua capacidade de integrar conceitos. Pense nas estruturas, nas reações, nas propriedades. Você tem TODO o conhecimento dentro de você. Apenas reconheça os padrões!"
+                    professor: "Esta é a <strong>prova abrangente</strong> do Breaking Game. O desafio integra matéria, estruturas atômicas, ligações, propriedades, cálculos, transformações, energia, cinética e compostos orgânicos dos quatro módulos.",
+                    assistente: "Leia cada situação e identifique qual conceito controla a resposta: propriedade da matéria, estrutura molecular, proporção estequiométrica, transferência de elétrons, energia da reação ou classificação orgânica.",
+                    conselheiro: "Conecte os padrões estudados em cada módulo. Quando o enunciado combinar técnicas, propriedades e cálculos, resolva em etapas: identifique dados, escolha o princípio químico, aplique a relação correta e confira as unidades."
                 }
             },
             
@@ -780,6 +825,11 @@ const app = {
             limparObservadoresSala() {
                 this.salaUnsubscribers.forEach(cancelar => cancelar());
                 this.salaUnsubscribers = [];
+                this.conclusoesAtividadeUnsubscribers.forEach(cancelar => cancelar());
+                this.conclusoesAtividadeUnsubscribers.clear();
+                this.salaAtividades = [];
+                this.salaMembros = [];
+                this.atividadeEmEdicao = null;
             },
 
             limparObservadorSalasPublicas() {
@@ -789,12 +839,416 @@ const app = {
                 }
             },
 
+            prepararFormularioAtividade() {
+                const seletorFase = document.getElementById('sala-atividade-fase');
+                if (!seletorFase.options.length) {
+                    const fases = this.curriculo.flatMap(capitulo => capitulo.fases)
+                        .filter(fase => Number.isInteger(fase.id));
+                    seletorFase.replaceChildren(...fases.map(fase => {
+                        const opcao = document.createElement('option');
+                        opcao.value = String(fase.id);
+                        opcao.textContent = `${fase.tag} · ${fase.nome}`;
+                        return opcao;
+                    }));
+                }
+
+                const souCriador = this.salaAtual?.ownerUid === this.firebaseUid;
+                document.getElementById('sala-criar-atividade').style.display = souCriador ? 'inline-block' : 'none';
+                this.cancelarEdicaoAtividade();
+            },
+
+            abrirCriarAtividade() {
+                if (this.salaAtual?.ownerUid !== this.firebaseUid) return;
+                this.cancelarEdicaoAtividade();
+                document.getElementById('sala-atividades-lista-view').style.display = 'none';
+                document.getElementById('sala-atividade-editor-titulo').textContent = 'Criar atividade';
+                document.getElementById('sala-atividade-editor').style.display = 'block';
+                document.getElementById('sala-atividade-nome').focus();
+            },
+
+            fecharEditorAtividade() {
+                this.cancelarEdicaoAtividade();
+            },
+
+            atualizarCamposTipoAtividade() {
+                const tipo = document.getElementById('sala-atividade-tipo').value;
+                document.getElementById('sala-atividade-fase-campo').style.display = tipo === 'fase' ? 'grid' : 'none';
+                document.getElementById('sala-atividade-enunciado-campo').style.display = tipo === 'fase' ? 'none' : 'grid';
+            },
+
+            cancelarEdicaoAtividade() {
+                const formulario = document.getElementById('sala-atividade-form');
+                if (!formulario) return;
+                formulario.reset();
+                this.atividadeEmEdicao = null;
+                document.getElementById('sala-atividade-form-titulo').textContent = 'Nova atividade';
+                formulario.querySelector('[type="submit"]').textContent = 'Criar atividade';
+                document.getElementById('sala-atividade-cancelar').style.display = 'none';
+                document.getElementById('sala-atividade-editor').style.display = 'none';
+                document.getElementById('sala-atividades-lista-view').style.display = 'block';
+                this.atualizarCamposTipoAtividade();
+            },
+
+            async salvarAtividadeSala(event) {
+                event.preventDefault();
+                if (!this.salaAtual || this.salaAtual.ownerUid !== this.firebaseUid) return;
+
+                const tipo = document.getElementById('sala-atividade-tipo').value;
+                const titulo = document.getElementById('sala-atividade-nome').value.trim();
+                const faseId = tipo === 'fase' ? Number(document.getElementById('sala-atividade-fase').value) : null;
+                const enunciado = tipo === 'resposta'
+                    ? document.getElementById('sala-atividade-enunciado').value.trim()
+                    : '';
+                const respostasAceitas = tipo === 'resposta'
+                    ? [...new Set(document.getElementById('sala-atividade-respostas').value
+                        .split(/\r?\n/)
+                        .map(resposta => resposta.normalize('NFD').replace(/[\u0300-\u036f]/g, '').trim().toLocaleLowerCase('pt-BR'))
+                        .filter(Boolean))]
+                    : [];
+
+                if (!titulo || titulo.length > 70) {
+                    this.setStatusSala('Informe um título com até 70 caracteres.', true);
+                    return;
+                }
+                if (tipo === 'fase' && !this.curriculo.some(capitulo => capitulo.fases.some(fase => fase.id === faseId))) {
+                    this.setStatusSala('Selecione uma fase válida.', true);
+                    return;
+                }
+                if (tipo === 'resposta' && (!enunciado || !respostasAceitas.length || respostasAceitas.length > 30)) {
+                    this.setStatusSala('Informe o enunciado e de 1 a 30 respostas aceitas, uma por linha.', true);
+                    return;
+                }
+
+                const salaId = this.salaAtual.id;
+                const atividadeRef = this.atividadeEmEdicao
+                    ? doc(db, 'salas', salaId, 'atividades', this.atividadeEmEdicao)
+                    : doc(collection(db, 'salas', salaId, 'atividades'));
+                const gabaritoRef = doc(db, 'salas', salaId, 'atividades', atividadeRef.id, 'gabarito', 'privado');
+                const dados = {
+                    titulo,
+                    tipo,
+                    enunciado,
+                    faseId,
+                    atualizadoEm: serverTimestamp()
+                };
+
+                try {
+                    const lote = writeBatch(db);
+                    if (this.atividadeEmEdicao) {
+                        lote.update(atividadeRef, dados);
+                    } else {
+                        lote.set(atividadeRef, {
+                            ...dados,
+                            criadoPor: this.firebaseUid,
+                            criadoEm: serverTimestamp()
+                        });
+                    }
+                    if (tipo === 'resposta') {
+                        lote.set(gabaritoRef, { respostasAceitas });
+                    } else if (this.atividadeEmEdicao && (await getDoc(gabaritoRef)).exists()) {
+                        lote.delete(gabaritoRef);
+                    }
+                    await lote.commit();
+                    this.cancelarEdicaoAtividade();
+                    this.setStatusSala('Atividade salva.');
+                } catch (error) {
+                    console.error('Não foi possível salvar a atividade:', error);
+                    this.setStatusSala(mensagemErroFirestore(error, 'Não foi possível salvar a atividade.'), true);
+                }
+            },
+
+            async editarAtividadeSala(atividadeId) {
+                if (this.salaAtual?.ownerUid !== this.firebaseUid) return;
+                const atividade = this.salaAtividades.find(item => item.id === atividadeId);
+                if (!atividade) return;
+
+                let respostasAceitas = [];
+                if (atividade.tipo === 'resposta') {
+                    try {
+                        const gabarito = await getDoc(doc(db, 'salas', this.salaAtual.id, 'atividades', atividadeId, 'gabarito', 'privado'));
+                        respostasAceitas = gabarito.data()?.respostasAceitas || [];
+                    } catch (error) {
+                        this.setStatusSala('Não foi possível carregar as respostas aceitas.', true);
+                        return;
+                    }
+                }
+
+                this.atividadeEmEdicao = atividadeId;
+                document.getElementById('sala-atividades-lista-view').style.display = 'none';
+                document.getElementById('sala-atividade-editor-titulo').textContent = 'Editar atividade';
+                document.getElementById('sala-atividade-editor').style.display = 'block';
+                document.getElementById('sala-atividade-form-titulo').textContent = 'Editar atividade';
+                document.getElementById('sala-atividade-nome').value = atividade.titulo || '';
+                document.getElementById('sala-atividade-tipo').value = atividade.tipo;
+                if (atividade.faseId) document.getElementById('sala-atividade-fase').value = String(atividade.faseId);
+                document.getElementById('sala-atividade-enunciado').value = atividade.enunciado || '';
+                document.getElementById('sala-atividade-respostas').value = respostasAceitas.join('\n');
+                document.querySelector('#sala-atividade-form [type="submit"]').textContent = 'Salvar alterações';
+                document.getElementById('sala-atividade-cancelar').style.display = 'inline-block';
+                this.atualizarCamposTipoAtividade();
+                document.getElementById('sala-atividade-nome').focus();
+            },
+
+            async excluirAtividadeSala(atividadeId) {
+                if (this.salaAtual?.ownerUid !== this.firebaseUid) return;
+                const atividade = this.salaAtividades.find(item => item.id === atividadeId);
+                if (!atividade || !confirm(`Excluir a atividade "${atividade.titulo}" e seus registros?`)) return;
+
+                try {
+                    const conclusoes = await getDocs(collection(db, 'salas', this.salaAtual.id, 'atividades', atividadeId, 'conclusoes'));
+                    const documentos = [
+                        doc(db, 'salas', this.salaAtual.id, 'atividades', atividadeId),
+                        doc(db, 'salas', this.salaAtual.id, 'atividades', atividadeId, 'gabarito', 'privado'),
+                        ...conclusoes.docs.map(conclusao => conclusao.ref)
+                    ];
+                    for (let inicio = 0; inicio < documentos.length; inicio += 400) {
+                        const lote = writeBatch(db);
+                        documentos.slice(inicio, inicio + 400).forEach(referencia => lote.delete(referencia));
+                        await lote.commit();
+                    }
+                    this.setStatusSala('Atividade excluída.');
+                } catch (error) {
+                    console.error('Não foi possível excluir a atividade:', error);
+                    this.setStatusSala(mensagemErroFirestore(error, 'Não foi possível excluir a atividade.'), true);
+                }
+            },
+
+            atualizarObservadoresConclusoes(salaId) {
+                const souCriador = this.salaAtual?.ownerUid === this.firebaseUid;
+                const idsAtivos = new Set(this.salaAtividades.map(atividade => atividade.id));
+                this.conclusoesAtividadeUnsubscribers.forEach((cancelar, atividadeId) => {
+                    if (!idsAtivos.has(atividadeId)) {
+                        cancelar();
+                        this.conclusoesAtividadeUnsubscribers.delete(atividadeId);
+                    }
+                });
+
+                this.salaAtividades.forEach(atividade => {
+                    if (!souCriador) {
+                        if (atividade.minhaConclusaoCarregada) return;
+                        atividade.minhaConclusaoCarregada = true;
+                        getDoc(doc(db, 'salas', salaId, 'atividades', atividade.id, 'conclusoes', this.firebaseUid))
+                            .then(snapshot => {
+                                const atividadeAtual = this.salaAtividades.find(item => item.id === atividade.id);
+                                if (!atividadeAtual) return;
+                                atividadeAtual.minhaConclusao = snapshot.exists()
+                                    ? { uid: this.firebaseUid, ...snapshot.data() }
+                                    : null;
+                                this.renderizarAtividadesSala();
+                            })
+                            .catch(error => {
+                                console.error('Não foi possível carregar sua conclusão:', error);
+                            });
+                        return;
+                    }
+                    if (this.conclusoesAtividadeUnsubscribers.has(atividade.id)) return;
+                    const conclusoes = collection(db, 'salas', salaId, 'atividades', atividade.id, 'conclusoes');
+                    const cancelar = onSnapshot(conclusoes, snapshot => {
+                        const atividadeAtual = this.salaAtividades.find(item => item.id === atividade.id);
+                        if (!atividadeAtual) return;
+                        atividadeAtual.conclusoes = snapshot.docs.map(conclusao => ({
+                            uid: conclusao.id,
+                            ...conclusao.data()
+                        }));
+                        this.renderizarAtividadesSala();
+                    }, error => {
+                        console.error('Não foi possível atualizar as conclusões:', error);
+                        this.setStatusSala('Não foi possível atualizar o acompanhamento das atividades.', true);
+                    });
+                    this.conclusoesAtividadeUnsubscribers.set(atividade.id, cancelar);
+                });
+            },
+
+            renderizarAtividadesSala() {
+                const lista = document.getElementById('sala-atividades-lista');
+                if (!lista || !this.salaAtual) return;
+                lista.replaceChildren();
+                const souCriador = this.salaAtual.ownerUid === this.firebaseUid;
+
+                if (!this.salaAtividades.length) {
+                    const vazio = document.createElement('p');
+                    vazio.className = 'room-empty';
+                    vazio.textContent = 'Nenhuma atividade enviada para esta sala.';
+                    lista.append(vazio);
+                    return;
+                }
+
+                this.salaAtividades.forEach(atividade => {
+                    const card = document.createElement('article');
+                    card.className = 'room-activity-card';
+                    const cabecalho = document.createElement('div');
+                    cabecalho.className = 'room-activity-card-header';
+                    const titulo = document.createElement('h3');
+                    titulo.textContent = atividade.titulo;
+                    const tipo = document.createElement('span');
+                    tipo.className = 'room-activity-meta';
+                    const faseAtribuida = atividade.tipo === 'fase'
+                        ? this.curriculo.flatMap(capitulo => capitulo.fases).find(fase => fase.id === atividade.faseId)
+                        : null;
+                    tipo.textContent = faseAtribuida ? `${faseAtribuida.tag} · ${faseAtribuida.nome}` : 'Resposta';
+                    cabecalho.append(titulo, tipo);
+                    card.append(cabecalho);
+
+                    if (atividade.enunciado) {
+                        const enunciado = document.createElement('p');
+                        enunciado.textContent = atividade.enunciado;
+                        card.append(enunciado);
+                    }
+
+                    const concluidas = atividade.conclusoes || [];
+                    const minhaConclusao = atividade.minhaConclusao
+                        || concluidas.find(conclusao => conclusao.uid === this.firebaseUid);
+                    if (souCriador) {
+                        const nomes = concluidas.map(conclusao =>
+                            this.salaMembros.find(membro => membro.uid === conclusao.uid)?.nome || conclusao.uid
+                        );
+                        const participantes = document.createElement('ul');
+                        participantes.className = 'room-activity-completions';
+                        participantes.style.display = 'none';
+                        if (nomes.length) {
+                            nomes.forEach(nome => {
+                                const participante = document.createElement('li');
+                                participante.textContent = nome;
+                                participantes.append(participante);
+                            });
+                        } else {
+                            const vazio = document.createElement('li');
+                            vazio.textContent = 'Nenhum participante concluiu ainda.';
+                            participantes.append(vazio);
+                        }
+
+                        const acoes = document.createElement('div');
+                        acoes.className = 'room-activity-card-actions';
+                        const verificar = document.createElement('button');
+                        verificar.className = 'btn-option';
+                        verificar.type = 'button';
+                        verificar.textContent = 'Verificar alunos';
+                        verificar.setAttribute('aria-expanded', 'false');
+                        verificar.addEventListener('click', () => {
+                            const expandido = participantes.style.display === 'none';
+                            participantes.style.display = expandido ? 'grid' : 'none';
+                            verificar.textContent = expandido ? 'Ocultar alunos' : 'Verificar alunos';
+                            verificar.setAttribute('aria-expanded', String(expandido));
+                        });
+                        const editar = document.createElement('button');
+                        editar.className = 'btn-option';
+                        editar.type = 'button';
+                        editar.textContent = 'Editar';
+                        editar.addEventListener('click', () => this.editarAtividadeSala(atividade.id));
+                        const excluir = document.createElement('button');
+                        excluir.className = 'config-close';
+                        excluir.type = 'button';
+                        excluir.textContent = 'Excluir';
+                        excluir.addEventListener('click', () => this.excluirAtividadeSala(atividade.id));
+                        acoes.append(verificar, editar, excluir);
+                        card.append(acoes, participantes);
+                    } else if (minhaConclusao) {
+                        const concluida = document.createElement('p');
+                        concluida.className = 'room-activity-feedback room-activity-feedback-success';
+                        concluida.textContent = 'Concluída';
+                        card.append(concluida);
+                    } else {
+                        const acessar = document.createElement('button');
+                        acessar.className = 'btn-option';
+                        acessar.type = 'button';
+                        acessar.textContent = 'Acessar atividade';
+                        if (atividade.tipo === 'fase') {
+                            acessar.addEventListener('click', () => this.iniciarFaseAtividade(atividade.id));
+                            card.append(acessar);
+                            lista.append(card);
+                            return;
+                        }
+
+                        const formulario = document.createElement('form');
+                        formulario.className = 'room-activity-answer-form';
+                        formulario.style.display = 'none';
+                        const resposta = document.createElement('input');
+                        resposta.className = 'room-activity-answer-input';
+                        resposta.type = 'text';
+                        resposta.maxLength = 100;
+                        resposta.required = true;
+                        resposta.setAttribute('aria-label', `Sua resposta para ${atividade.titulo}`);
+                        resposta.placeholder = 'Sua resposta';
+                        const enviar = document.createElement('button');
+                        enviar.className = 'btn-option';
+                        enviar.type = 'submit';
+                        enviar.textContent = 'Enviar';
+                        const feedback = document.createElement('span');
+                        feedback.className = 'room-activity-feedback';
+                        formulario.append(resposta, enviar);
+                        formulario.addEventListener('submit', event => {
+                            event.preventDefault();
+                            this.entregarRespostaAtividade(atividade.id, resposta.value, feedback);
+                        });
+                        acessar.addEventListener('click', () => {
+                            const aberto = formulario.style.display === 'none';
+                            formulario.style.display = aberto ? 'flex' : 'none';
+                            feedback.textContent = '';
+                            acessar.textContent = aberto ? 'Fechar atividade' : 'Acessar atividade';
+                        });
+                        card.append(acessar, formulario, feedback);
+                    }
+
+                    lista.append(card);
+                });
+            },
+
+            async entregarRespostaAtividade(atividadeId, resposta, feedback) {
+                const atividade = this.salaAtividades.find(item => item.id === atividadeId);
+                if (!atividade || atividade.tipo !== 'resposta' || !this.firebaseUid) return;
+                const respostaNormalizada = resposta.normalize('NFD')
+                    .replace(/[\u0300-\u036f]/g, '')
+                    .trim()
+                    .toLocaleLowerCase('pt-BR');
+                if (!respostaNormalizada) return;
+
+                try {
+                    await setDoc(doc(db, 'salas', this.salaAtual.id, 'atividades', atividadeId, 'conclusoes', this.firebaseUid), {
+                        uid: this.firebaseUid,
+                        resposta: respostaNormalizada,
+                        concluidaEm: serverTimestamp()
+                    });
+                    atividade.minhaConclusao = { uid: this.firebaseUid };
+                    this.renderizarAtividadesSala();
+                    feedback.className = 'room-activity-feedback room-activity-feedback-success';
+                    feedback.textContent = 'Resposta aceita. Atividade concluída.';
+                } catch (error) {
+                    feedback.className = 'room-activity-feedback room-activity-feedback-error';
+                    feedback.textContent = error?.code === 'permission-denied'
+                        ? 'Resposta não aceita ou atividade já concluída.'
+                        : 'Não foi possível enviar a resposta. Tente novamente.';
+                }
+            },
+
+            async registrarConclusaoFaseAtividade(acertos, totalPerguntas) {
+                const atividadeAtual = this.atividadeEmAndamento;
+                if (!atividadeAtual) return;
+                try {
+                    await setDoc(doc(db, 'salas', atividadeAtual.salaId, 'atividades', atividadeAtual.atividadeId, 'conclusoes', this.firebaseUid), {
+                        uid: this.firebaseUid,
+                        faseId: atividadeAtual.faseId,
+                        acertos,
+                        totalPerguntas,
+                        concluidaEm: serverTimestamp()
+                    });
+                    const atividade = this.salaAtividades.find(item => item.id === atividadeAtual.atividadeId);
+                    if (atividade) atividade.minhaConclusao = { uid: this.firebaseUid };
+                    return true;
+                } catch (error) {
+                    console.error('Não foi possível registrar a conclusão da fase atribuída:', error);
+                    this.setStatusSala('A fase terminou, mas não foi possível registrar sua conclusão na sala.', true);
+                    return false;
+                }
+            },
+
             async abrirSalas() {
                 this.ocultarTodasAsTelas();
                 this.salaAtual = null;
                 document.getElementById('rooms-screen').style.display = 'flex';
+                document.querySelector('.room-layout').classList.remove('room-layout-lobby');
                 document.getElementById('salas-menu-panel').style.display = 'block';
                 document.getElementById('sala-lobby-panel').style.display = 'none';
+                document.getElementById('sala-atividades-panel').style.display = 'none';
                 this.setStatusSala('');
                 if (this.validarSessaoSala()) {
                     await this.carregarSalasCriadas();
@@ -1080,8 +1534,10 @@ const app = {
 
                 const sala = salaSnapshot.data();
                 this.salaAtual = { id: salaId, ...sala };
+                document.querySelector('.room-layout').classList.add('room-layout-lobby');
                 document.getElementById('salas-menu-panel').style.display = 'none';
-                document.getElementById('sala-lobby-panel').style.display = 'block';
+                document.getElementById('sala-lobby-panel').style.display = 'flex';
+                document.getElementById('sala-atividades-panel').style.display = 'block';
                 document.getElementById('sala-nome-display').textContent = sala.nome;
                 document.getElementById('sala-criador-display').textContent = sala.ownerName;
                 document.getElementById('sala-codigo-proprietario').style.display = 'none';
@@ -1090,6 +1546,7 @@ const app = {
                     ? 'Sala pública — qualquer pessoa pode entrar sem código.'
                     : 'Sala privada — é necessário o código de acesso para entrar.';
                 this.setStatusSala('');
+                this.prepararFormularioAtividade();
 
                 if (sala.ownerUid === this.firebaseUid && !sala.publica) {
                     try {
@@ -1097,7 +1554,7 @@ const app = {
                         if (!segredo.exists()) throw new Error('O código privado não foi encontrado.');
                         document.getElementById('sala-codigo-display').textContent =
                             formatarCodigoSala(segredo.data().codigo);
-                        document.getElementById('sala-codigo-proprietario').style.display = 'block';
+                        document.getElementById('sala-codigo-proprietario').style.display = 'grid';
                     } catch (error) {
                         console.error('Não foi possível carregar o código privado da sala:', error);
                         this.setStatusSala('Não foi possível carregar o código da sala. Verifique as regras publicadas no Firestore.', true);
@@ -1106,25 +1563,52 @@ const app = {
 
                 const membros = collection(db, 'salas', salaId, 'membros');
                 const cancelarMembros = onSnapshot(membros, snapshot => {
+                    this.salaMembros = snapshot.docs.map(membro => ({
+                        uid: membro.id,
+                        ...membro.data()
+                    }));
                     const lista = document.getElementById('sala-membros-lista');
                     lista.replaceChildren();
                     snapshot.forEach(membroSnapshot => {
+                        if (membroSnapshot.id === sala.ownerUid) return;
                         const item = document.createElement('li');
                         item.textContent = membroSnapshot.data().nome || 'Usuário';
                         lista.append(item);
                     });
-                    document.getElementById('sala-membros-total').textContent = String(snapshot.size);
+                    document.getElementById('sala-membros-total').textContent = String(
+                        snapshot.docs.filter(membro => membro.id !== sala.ownerUid).length
+                    );
+                    this.renderizarAtividadesSala();
                 }, error => {
                     console.error('Não foi possível atualizar os participantes da sala:', error);
                     this.setStatusSala('Não foi possível atualizar a lista de participantes. Verifique sua conexão.', true);
                 });
                 this.salaUnsubscribers.push(cancelarMembros);
+
+                const atividades = collection(db, 'salas', salaId, 'atividades');
+                const cancelarAtividades = onSnapshot(atividades, snapshot => {
+                    this.salaAtividades = snapshot.docs.map(atividade => ({
+                        id: atividade.id,
+                        ...atividade.data(),
+                        conclusoes: this.salaAtividades.find(item => item.id === atividade.id)?.conclusoes || [],
+                        minhaConclusao: this.salaAtividades.find(item => item.id === atividade.id)?.minhaConclusao || null,
+                        minhaConclusaoCarregada: this.salaAtividades.find(item => item.id === atividade.id)?.minhaConclusaoCarregada || false
+                    }));
+                    this.atualizarObservadoresConclusoes(salaId);
+                    this.renderizarAtividadesSala();
+                }, error => {
+                    console.error('Não foi possível carregar as atividades da sala:', error);
+                    this.setStatusSala('Não foi possível carregar as atividades. Verifique as regras do Firestore.', true);
+                });
+                this.salaUnsubscribers.push(cancelarAtividades);
             },
 
             voltarDaSala() {
                 this.limparObservadoresSala();
                 this.salaAtual = null;
+                document.querySelector('.room-layout').classList.remove('room-layout-lobby');
                 document.getElementById('sala-lobby-panel').style.display = 'none';
+                document.getElementById('sala-atividades-panel').style.display = 'none';
                 document.getElementById('salas-menu-panel').style.display = 'block';
                 this.setStatusSala('');
                 this.carregarSalasCriadas();
@@ -1447,6 +1931,7 @@ const app = {
                     }
                     this.atualizarInfosMenu();
                     this.renderizarLoja();
+                    this.filtrarLoja();
                     this.renderInventario();
                     return;
                 }
@@ -1462,6 +1947,7 @@ const app = {
                     }
                     this.atualizarInfosMenu();
                     this.renderizarLoja();
+                    this.filtrarLoja();
                     this.renderInventario();
                     this.salvarDados(`usuario_${this.usuarioAtual}`, this.contaPadrao);
                     console.warn(`Sucesso! Você comprou ${this.obterNomeTema(temaId)} por ${infoTema.preco} pontos.`);
@@ -1575,6 +2061,10 @@ const app = {
 
                 const itensComprados = perfil.itensComprados || ["light-1"];
 
+                document.querySelectorAll('#shop-screen [data-cosmetic-id]').forEach(cartao => {
+                    cartao.dataset.comprado = String(itensComprados.includes(cartao.dataset.cosmeticId));
+                });
+
                 if (ownedContainer) {
                     if (itensComprados.length === 0) {
                         ownedContainer.innerHTML = '<span class="shop-owned-item">Nenhum item adquirido</span>';
@@ -1584,10 +2074,11 @@ const app = {
                 }
 
                 if (shopContainer) {
-                    shopContainer.innerHTML = this.temasDisponiveis.map(t => {
-                        const comprou = itensComprados.includes(t.id);
-                        const label = comprou ? (t.tipo === 'tema' ? 'Aplicar tema' : 'Aplicar fonte') : (t.preco === 0 ? 'Grátis' : `Comprar por ${t.preco} pts`);
-                        const status = comprou ? '<div class="shop-item-status">Já adquirido</div>' : `<div class="shop-item-status">${t.preco} pts</div>`;
+                    const itensDisponiveis = this.temasDisponiveis.filter(item => !itensComprados.includes(item.id));
+                    shopContainer.innerHTML = itensDisponiveis.length
+                        ? itensDisponiveis.map(t => {
+                        const label = t.preco === 0 ? 'Grátis' : `Comprar por ${t.preco} pts`;
+                        const status = `<div class="shop-item-status">${t.preco} pts</div>`;
                         return `
                             <div class="shop-item-card">
                                 <div>
@@ -1598,7 +2089,8 @@ const app = {
                                 <button class="shop-item-button" onclick="app.comprarTemaNaLoja('${t.id}')">${label}</button>
                             </div>
                         `;
-                    }).join('');
+                    }).join('')
+                        : '<p class="shop-empty-msg">Todos os cosméticos já estão no seu inventário.</p>';
                 }
                 this.atualizarCardDobroPontos();
                 this.atualizarCardPacoteDicas();
@@ -2479,14 +2971,19 @@ escaparHTML(texto) {
                 this.voltarSeletorMinigames();
             },
 
-            moduloConcluido(faseFinal) {
-                return Number(this.contaPadrao?.nivelMaximo || 1) > faseFinal;
+            moduloConcluido(numeroModulo) {
+                const modulo = this.curriculo[numeroModulo - 1];
+                const fasesJogaveis = modulo?.fases.filter(fase => Number.isInteger(fase.id) && fase.id !== 14) || [];
+                const historico = Array.isArray(this.contaPadrao?.historico) ? this.contaPadrao.historico : [];
+                return fasesJogaveis.length > 0 && fasesJogaveis.every(fase =>
+                    historico.some(registro => registro.fase === fase.id && registro.acertos >= 3)
+                );
             },
 
             atualizarDesbloqueiosMinigames() {
                 const desbloqueios = {
-                    periodic: this.moduloConcluido(10),
-                    balance: this.moduloConcluido(13)
+                    periodic: this.moduloConcluido(2),
+                    balance: this.moduloConcluido(3)
                 };
                 document.querySelectorAll('[data-minigame]').forEach(botao => {
                     const tipo = botao.dataset.minigame;
@@ -2506,13 +3003,13 @@ escaparHTML(texto) {
                 const container = document.getElementById('roadmap-minigame-list');
                 if (!container) return;
                 const jogos = [
-                    { id: 'misturas', titulo: 'Laboratório de misturas', modulo: 1, faseFinal: 5, descricao: 'Atenda pedidos e pratique proporções e soluções.', acao: 'misturas' },
-                    { id: 'periodic', titulo: 'Padrão periódico', modulo: 2, faseFinal: 10, descricao: 'Relacione elementos e tendências periódicas.', acao: 'periodic' },
-                    { id: 'balance', titulo: 'Balanceador de equações', modulo: 3, faseFinal: 13, descricao: 'Ajuste equações e conserve os átomos.', acao: 'balance' }
+                    { id: 'misturas', titulo: 'Laboratório de misturas', modulo: 1, descricao: 'Atenda pedidos e pratique proporções e soluções.', acao: 'misturas' },
+                    { id: 'periodic', titulo: 'Padrão periódico', modulo: 2, descricao: 'Relacione elementos e tendências periódicas.', acao: 'periodic' },
+                    { id: 'balance', titulo: 'Balanceador de equações', modulo: 3, descricao: 'Ajuste equações e conserve os átomos.', acao: 'balance' }
                 ];
 
                 container.replaceChildren(...jogos.map(jogo => {
-                    const desbloqueado = this.moduloConcluido(jogo.faseFinal);
+                    const desbloqueado = this.moduloConcluido(jogo.modulo);
                     const botao = document.createElement('button');
                     botao.type = 'button';
                     botao.className = 'roadmap-minigame-card';
@@ -2536,9 +3033,9 @@ escaparHTML(texto) {
             },
 
             abrirMinijogoRoadmap(tipo) {
-                const fasesFinais = { misturas: 5, periodic: 10, balance: 13 };
-                const faseFinal = fasesFinais[tipo];
-                if (!faseFinal || !this.moduloConcluido(faseFinal)) {
+                const modulos = { misturas: 1, periodic: 2, balance: 3 };
+                const numeroModulo = modulos[tipo];
+                if (!numeroModulo || !this.moduloConcluido(numeroModulo)) {
                     console.warn('Este minijogo ainda está bloqueado.');
                     this.renderizarMinigamesRoadmap();
                     return;
@@ -2555,15 +3052,15 @@ escaparHTML(texto) {
             },
 
             selecionarMinigame(tipo) {
-                if (tipo === 'mixing' && !this.moduloConcluido(5)) {
+                if (tipo === 'mixing' && !this.moduloConcluido(1)) {
                     console.warn('Conclua o Módulo 1 para liberar o laboratório de misturas.');
                     return;
                 }
-                if (tipo === 'periodic' && !this.moduloConcluido(10)) {
+                if (tipo === 'periodic' && !this.moduloConcluido(2)) {
                     console.warn('Conclua o Módulo 2 para liberar este minijogo.');
                     return;
                 }
-                if (tipo === 'balance' && !this.moduloConcluido(13)) {
+                if (tipo === 'balance' && !this.moduloConcluido(3)) {
                     console.warn('Conclua o Módulo 3 para liberar este minijogo.');
                     return;
                 }
@@ -3264,9 +3761,10 @@ escaparHTML(texto) {
                     secao.querySelectorAll('.shop-card').forEach(card => {
                         const tags = (card.dataset.tags || '').toLocaleLowerCase().split(/\s+/);
                         const conteudo = card.textContent.toLocaleLowerCase();
+                        const comprado = card.dataset.comprado === 'true';
                         const correspondeCategoria = categoria === 'todos' || tags.includes(categoria);
                         const correspondeBusca = !termo || conteudo.includes(termo);
-                        const visivel = correspondeCategoria && correspondeBusca;
+                        const visivel = !comprado && correspondeCategoria && correspondeBusca;
 
                         card.style.display = visivel ? '' : 'none';
                         if (visivel) cardsVisiveisNaSecao++;
@@ -4055,10 +4553,15 @@ escaparHTML(texto) {
                 this.curriculo.forEach(cap => {
                     if (roadmapContent) roadmapContent.innerHTML += `<div class="chapter-header"><h2>${cap.titulo}</h2></div>`;
                     cap.fases.forEach(fase => {
-                        const isLocked = fase.id === 14 ? false : (fase.id > perfil.nivelMaximo);
-                        const nodeClass = "roadmap-node " + (isLocked ? "locked" : (fase.id === perfil.nivelMaximo ? "unlocked current" : "unlocked completed"));
+                        const temPerguntas = Number.isInteger(fase.id);
+                        const isLocked = !temPerguntas || (fase.id !== 14 && fase.ordem > perfil.nivelMaximo);
+                        const nodeClass = "roadmap-node " + (isLocked ? "locked" : (fase.ordem === perfil.nivelMaximo ? "unlocked current" : "unlocked completed"));
                         if (roadmapContent) {
-                            roadmapContent.innerHTML += `<div class="${nodeClass}"><div class="level-card" role="button" tabindex="0" onclick="${isLocked ? '' : `app.iniciarNivel(${fase.id}, '${fase.tag}')`}" onkeydown="if(event.key==='Enter'||event.key===' '){event.preventDefault(); ${isLocked ? '' : `app.iniciarNivel(${fase.id}, '${fase.tag}')`};}"><div class="level-title">${fase.tag} - ${fase.nome}</div></div></div>`;
+                            const atributosInteracao = isLocked
+                                ? 'role="group" aria-disabled="true" tabindex="-1"'
+                                : `role="button" tabindex="0" onclick="app.iniciarNivel(${fase.id}, '${fase.tag}', ${fase.ordem || 'null'})" onkeydown="if(event.key==='Enter'||event.key===' '){event.preventDefault(); app.iniciarNivel(${fase.id}, '${fase.tag}', ${fase.ordem || 'null'});}"`;
+                            const status = temPerguntas ? '' : '<small class="roadmap-unavailable">Conteúdo em preparação</small>';
+                            roadmapContent.innerHTML += `<div class="${nodeClass}"><div class="level-card" ${atributosInteracao}><div class="level-title">${fase.tag} - ${fase.nome}</div>${status}</div></div>`;
                         }
                     });
                 });
@@ -4067,7 +4570,50 @@ escaparHTML(texto) {
                 this.renderizarMinigamesRoadmap();
             },
 
-            iniciarNivel(id, tag) {
+            iniciarFaseAtividade(atividadeId) {
+                const atividade = this.salaAtividades.find(item => item.id === atividadeId);
+                if (!atividade || atividade.tipo !== 'fase' || this.salaAtual?.ownerUid === this.firebaseUid) return;
+                if (atividade.minhaConclusao || atividade.conclusoes?.some(conclusao => conclusao.uid === this.firebaseUid)) return;
+                const fase = this.curriculo.flatMap(capitulo => capitulo.fases).find(item => item.id === atividade.faseId);
+                if (!fase) return;
+
+                this.atividadeEmAndamento = {
+                    salaId: this.salaAtual.id,
+                    atividadeId,
+                    faseId: fase.id
+                };
+                document.getElementById('rooms-screen').style.display = 'none';
+                this.iniciarNivel(fase.id, fase.tag, fase.ordem);
+            },
+
+            async voltarParaSalaAtividade() {
+                const salaId = this.atividadeEmAndamento?.salaId || this.salaAtual?.id;
+                if (!salaId) return;
+                this.atividadeEmAndamento = null;
+                this.ordemFaseAtual = null;
+                this.ordemFasePendente = null;
+                [
+                    'levels-screen', 'stats-screen', 'conceito-box', 'question-box',
+                    'game-hud', 'auxiliar-screen', 'final-warning-screen'
+                ].forEach(id => {
+                    const elemento = document.getElementById(id);
+                    if (elemento) elemento.style.display = 'none';
+                });
+                document.getElementById('modal-overlay').style.display = 'none';
+                document.getElementById('atividade-conclusao-feedback').style.display = 'none';
+                document.getElementById('btn-result-menu').style.display = '';
+                document.getElementById('btn-result-roadmap').style.display = '';
+                document.getElementById('btn-result-sala').style.display = 'none';
+                document.getElementById('rooms-screen').style.display = 'flex';
+                try {
+                    await this.abrirSala(salaId);
+                } catch (error) {
+                    console.error('Não foi possível retornar à sala da atividade:', error);
+                    this.setStatusSala('A fase terminou, mas não foi possível retornar à sala.', true);
+                }
+            },
+
+            iniciarNivel(id, tag, ordem) {
                 if (!id) return console.warn('Erro: nível inválido.');
                 if (id !== 14 && !this.bancoPerguntas) {
                     console.error('O banco de perguntas ainda não está disponível.');
@@ -4075,6 +4621,9 @@ escaparHTML(texto) {
                 }
                 this.nivelPendente = id;
                 this.tagPendente = tag;
+                this.ordemFasePendente = Number.isInteger(ordem)
+                    ? ordem
+                    : this.curriculo.flatMap(capitulo => capitulo.fases).find(fase => fase.id === id)?.ordem || null;
                 this.auxiliarSelecionado = null;
                 
                 const overlay = document.getElementById('modal-overlay');
@@ -4103,6 +4652,7 @@ escaparHTML(texto) {
                 document.getElementById('main-menu').style.display = 'none';
                 document.getElementById('levels-screen').style.display = 'none';
                 this.gameState.nivelAtual = this.nivelPendente;
+                this.ordemFaseAtual = this.ordemFasePendente;
                 this.gameState.acertos = 0;
                 this.gameState.dicasUsadas = 0;
                 this.gameState.pontuacaoAtual = 0;
@@ -4129,6 +4679,7 @@ escaparHTML(texto) {
                 document.getElementById('main-menu').style.display = 'none';
                 document.getElementById('levels-screen').style.display = 'none';
                 this.gameState.nivelAtual = this.nivelPendente;
+                this.ordemFaseAtual = this.ordemFasePendente;
                 this.gameState.acertos = 0;
                 this.gameState.dicasUsadas = 0;
                 this.gameState.pontuacaoAtual = 0;
@@ -4321,7 +4872,7 @@ escaparHTML(texto) {
                 document.getElementById('total-points-hud').textContent = perfil.pontuacaoTotal;
             },
 
-            finalizar() {
+            async finalizar() {
                 const perfil = this.contaPadrao;
                 if (!perfil.badges) perfil.badges = [];
                 if (!perfil.historico) perfil.historico = [];
@@ -4332,7 +4883,9 @@ escaparHTML(texto) {
                 if (bonusConsumido) bonus.fasesRestantes--;
                 const bonusExpirou = bonusConsumido && bonus.fasesRestantes === 0;
                 perfil.pontuacaoTotal += pontosGanhos;
-                if(this.gameState.acertos >= 3 && this.gameState.nivelAtual === perfil.nivelMaximo) perfil.nivelMaximo++;
+                if (this.gameState.acertos >= 3 && this.ordemFaseAtual === Number(perfil.nivelMaximo)) {
+                    perfil.nivelMaximo++;
+                }
                 
                 const data = new Date().toLocaleDateString('pt-BR') + " às " + new Date().toLocaleTimeString('pt-BR').substring(0, 5);
                 perfil.historico.push({
@@ -4374,14 +4927,15 @@ escaparHTML(texto) {
                 if(perfil.pontuacaoTotal >= 125) checarBadge("Mente Brilhante", "⭐", "Acumule um total de 125 pontos em sua jornada.");
 
                 // ========== 10 NOVAS BADGES POR DIFICULDADE ==========
-                // Módulo 1 - Química Básica (Fácil)
-                if(perfil.nivelMaximo >= 5) checarBadge("Mestre da Química Básica", "📚", "Desbloqueie todas as fases do Módulo 1: Química Básica!");
-                
-                // Módulo 2 - Físico-Química (Médio)
-                if(perfil.nivelMaximo >= 10) checarBadge("Sábio Físico-Químico", "🔬", "Desbloqueie todas as fases do Módulo 2: Físico-Química!");
-                
-                // Módulo 3 - Química Orgânica (Difícil)
-                if(perfil.nivelMaximo >= 13) checarBadge("Gênio da Química Orgânica", "🧪", "Desbloqueie todas as fases do Módulo 3: Química Orgânica!");
+                if (this.moduloConcluido(2)) {
+                    checarBadge("Mestre da Química Básica", "📚", "Conclua as fases jogáveis do Módulo 2: Química básica.");
+                }
+                if (this.moduloConcluido(3)) {
+                    checarBadge("Sábio Físico-Químico", "🔬", "Conclua as fases jogáveis do Módulo 3: Físico-química.");
+                }
+                if (this.moduloConcluido(4)) {
+                    checarBadge("Gênio da Química Orgânica", "🧪", "Conclua as fases jogáveis do Módulo 4: Química orgânica.");
+                }
                 
                 // Consecutivas com boas notas
                 if(this.gameState.acertos >= 4 && this.gameState.nivelAtual >= 5) checarBadge("Aprendiz Consistente", "📈", "Complete 5 fases seguidas com 4 ou mais acertos!");
@@ -4416,6 +4970,21 @@ escaparHTML(texto) {
                 // Ajustar porcentagem de acerto conforme o número de perguntas
                 const totalPerguntas = this.gameState.nivelAtual === 14 ? 10 : 5;
                 document.getElementById('acerto-pct').textContent = Math.round((this.gameState.acertos / totalPerguntas) * 100) + '%';
+
+                const emAtividadeDeSala = Boolean(this.atividadeEmAndamento);
+                const atividadeRegistrada = emAtividadeDeSala
+                    ? await this.registrarConclusaoFaseAtividade(this.gameState.acertos, totalPerguntas)
+                    : false;
+                const feedbackAtividade = document.getElementById('atividade-conclusao-feedback');
+                feedbackAtividade.style.display = emAtividadeDeSala ? 'block' : 'none';
+                feedbackAtividade.textContent = emAtividadeDeSala
+                    ? atividadeRegistrada
+                        ? 'Conclusão registrada para o professor.'
+                        : 'Não foi possível registrar a conclusão. Avise o professor.'
+                    : '';
+                document.getElementById('btn-result-menu').style.display = emAtividadeDeSala ? 'none' : '';
+                document.getElementById('btn-result-roadmap').style.display = emAtividadeDeSala ? 'none' : '';
+                document.getElementById('btn-result-sala').style.display = emAtividadeDeSala ? 'inline-block' : 'none';
                 
                 // Mensagem especial se completou o jogo (nível 14 com 60%+)
                 const resultTitle = document.getElementById('result-title');
@@ -4464,21 +5033,37 @@ escaparHTML(texto) {
             },
 
             fecharAuxiliarVoltarMapa() {
+                if (this.atividadeEmAndamento) {
+                    this.voltarParaSalaAtividade();
+                    return;
+                }
                 document.getElementById('auxiliar-screen').style.display = 'none';
                 document.getElementById('modal-overlay').style.display = 'none';
                 this.auxiliarSelecionado = null;
                 this.nivelPendente = null;
                 this.tagPendente = null;
+                this.ordemFasePendente = null;
+                this.ordemFaseAtual = null;
                 this.abrirPanorama();
             },
 
             fecharConceitoVoltarMapa() {
+                if (this.atividadeEmAndamento) {
+                    this.voltarParaSalaAtividade();
+                    return;
+                }
                 document.getElementById('conceito-box').style.display = 'none';
                 document.getElementById('modal-overlay').style.display = 'none';
+                this.ordemFasePendente = null;
+                this.ordemFaseAtual = null;
                 this.abrirPanorama();
             },
 
             fecharDesafioFinalVoltarPanorama() {
+                if (this.atividadeEmAndamento) {
+                    this.voltarParaSalaAtividade();
+                    return;
+                }
                 const finalWarningScreen = document.getElementById('final-warning-screen');
                 const overlay = document.getElementById('modal-overlay');
                 if (finalWarningScreen) finalWarningScreen.style.display = 'none';
@@ -4486,11 +5071,17 @@ escaparHTML(texto) {
                 this.auxiliarSelecionado = null;
                 this.nivelPendente = null;
                 this.tagPendente = null;
+                this.ordemFasePendente = null;
+                this.ordemFaseAtual = null;
                 this.abrirPanorama();
             },
 
             confirmarVoltarMapa() {
                 if (confirm('Deseja sair da fase? Seu progresso nesta rodada será perdido.')) {
+                    if (this.atividadeEmAndamento) {
+                        this.voltarParaSalaAtividade();
+                        return;
+                    }
                     document.getElementById('question-box').style.display = 'none';
                     document.getElementById('modal-overlay').style.display = 'none';
                     document.getElementById('game-hud').style.display = 'none';
@@ -4498,6 +5089,8 @@ escaparHTML(texto) {
                     this.gameState.acertos = 0;
                     this.gameState.pontuacaoAtual = 0;
                     this.perguntaAtualIdx = 0;
+                    this.ordemFasePendente = null;
+                    this.ordemFaseAtual = null;
                     this.abrirPanorama();
                 }
             },

@@ -163,18 +163,67 @@
                         <p class="room-subtitle">Criada por <strong id="sala-criador-display"></strong></p>
                         <p id="sala-visibilidade-display" class="room-subtitle room-visibility-label"></p>
 
+                        <section class="room-members" aria-labelledby="sala-membros-titulo">
+                            <h3 id="sala-membros-titulo">Participantes (<span id="sala-membros-total">0</span>)</h3>
+                            <ul id="sala-membros-lista"></ul>
+                        </section>
+
                         <div id="sala-codigo-proprietario" class="room-code-panel" style="display: none;">
                             <p>Código de acesso — visível somente para você, que criou a sala</p>
                             <strong id="sala-codigo-display"></strong>
                             <button class="btn-option" type="button" onclick="app.copiarCodigoSala()">Copiar código</button>
                         </div>
-
-                        <section class="room-members" aria-labelledby="sala-membros-titulo">
-                            <h3 id="sala-membros-titulo">Participantes (<span id="sala-membros-total">0</span>)</h3>
-                            <ul id="sala-membros-lista"></ul>
-                        </section>
                     </section>
                 </div>
+                <aside id="sala-atividades-panel" class="room-activities-panel" aria-labelledby="sala-atividades-titulo" style="display: none;">
+                    <div class="room-activities-tablist" role="tablist" aria-label="Conteúdo da sala">
+                        <button id="sala-atividades-tab" class="room-activities-tab is-active" type="button" role="tab" aria-selected="true" aria-controls="sala-atividades-content">Atividades</button>
+                    </div>
+                    <section id="sala-atividades-content" class="room-activities-content" role="tabpanel" aria-labelledby="sala-atividades-tab">
+                        <div id="sala-atividades-lista-view">
+                            <div class="room-activities-heading">
+                                <div>
+                                    <h2 id="sala-atividades-titulo">Atividades</h2>
+                                    <p>Atividades enviadas para esta sala.</p>
+                                </div>
+                                <button id="sala-criar-atividade" class="btn-option" type="button" onclick="app.abrirCriarAtividade()" style="display: none;">Criar atividade</button>
+                            </div>
+                            <div id="sala-atividades-lista" class="room-activities-list" aria-live="polite"></div>
+                        </div>
+
+                        <section id="sala-atividade-editor" class="room-activity-editor" style="display: none;" aria-labelledby="sala-atividade-editor-titulo">
+                            <div class="room-activity-editor-heading">
+                                <h2 id="sala-atividade-editor-titulo">Criar atividade</h2>
+                                <button class="config-close" type="button" onclick="app.fecharEditorAtividade()">Voltar às atividades</button>
+                            </div>
+                            <form id="sala-atividade-form" class="room-activity-form" onsubmit="app.salvarAtividadeSala(event)">
+                            <h3 id="sala-atividade-form-titulo">Nova atividade</h3>
+                            <label for="sala-atividade-nome">Título</label>
+                            <input id="sala-atividade-nome" type="text" maxlength="70" required>
+                            <label for="sala-atividade-tipo">Tipo</label>
+                            <select id="sala-atividade-tipo" onchange="app.atualizarCamposTipoAtividade()">
+                                <option value="resposta">Resposta livre</option>
+                                <option value="fase">Fase do jogo</option>
+                            </select>
+                            <div id="sala-atividade-fase-campo" class="room-activity-field" style="display: none;">
+                                <label for="sala-atividade-fase">Fase atribuída</label>
+                                <select id="sala-atividade-fase" required></select>
+                            </div>
+                            <div id="sala-atividade-enunciado-campo" class="room-activity-field">
+                                <label for="sala-atividade-enunciado">Enunciado</label>
+                                <textarea id="sala-atividade-enunciado" rows="3" maxlength="1000" placeholder="Descreva o que os participantes devem responder."></textarea>
+                                <label for="sala-atividade-respostas">Respostas aceitas</label>
+                                <textarea id="sala-atividade-respostas" rows="3" maxlength="1000" placeholder="Uma resposta aceita por linha"></textarea>
+                                <small>Cadastre uma alternativa ou vários nomes. Qualquer uma das linhas será aceita.</small>
+                            </div>
+                            <div class="room-activity-form-actions">
+                                <button class="btn-option" type="submit">Criar atividade</button>
+                                <button id="sala-atividade-cancelar" class="config-close" type="button" onclick="app.cancelarEdicaoAtividade()" style="display: none;">Cancelar edição</button>
+                            </div>
+                            </form>
+                        </section>
+                    </section>
+                </aside>
             </div>
             <p id="salas-status" class="room-status" role="status" aria-live="polite"></p>
         </div>
@@ -253,10 +302,12 @@
             <p style="font-size: 1.3rem;">Taxa de Acerto: <span id="acerto-pct" class="highlight-text">0</span>%</p>
             <p id="badge-alert" class="pop-animation" style="color: #00c850; font-weight: bold; margin-top: 15px; display: none; text-align: center; background: rgba(0, 200, 80, 0.1); padding: 10px; border-radius: 5px;">🎉 Nova Badge Desbloqueada! Verifique seu perfil.</p>
             <p id="bonus-alert" class="pop-animation" style="color: #b45309; font-weight: bold; margin-top: 15px; display: none; text-align: center; background: rgba(245, 158, 11, 0.14); padding: 10px; border-radius: 5px;"></p>
+            <p id="atividade-conclusao-feedback" class="room-activity-feedback" style="display: none;"></p>
         </div>
         <div style="display: flex; gap: 12px; justify-content: center; margin-top: 10px;">
-            <button class="btn-option" style="font-size: 1rem; background: #888888; color: white; border: none; padding: 10px 20px; border-radius: 8px; cursor: pointer;" onclick="app.voltarAoMenu()"> Menu Principal</button>
-            <button class="btn-option" style="font-size: 1.2rem;" onclick="app.abrirPanorama()">Continuar Jornada →</button>
+            <button id="btn-result-menu" class="btn-option" style="font-size: 1rem; background: #888888; color: white; border: none; padding: 10px 20px; border-radius: 8px; cursor: pointer;" onclick="app.voltarAoMenu()"> Menu Principal</button>
+            <button id="btn-result-roadmap" class="btn-option" style="font-size: 1.2rem;" onclick="app.abrirPanorama()">Continuar Jornada →</button>
+            <button id="btn-result-sala" class="btn-option" type="button" onclick="app.voltarParaSalaAtividade()" style="display: none;">Voltar para a sala</button>
         </div>
     </div>
 
@@ -565,119 +616,119 @@
             <h3 class="shop-section-title">Ofertas</h3>
             <div class="shop-grid">
 
-                <div class="shop-card" data-tags="ofertas visual temas claro">
+                <div class="shop-card" data-tags="ofertas visual temas claro" data-cosmetic-id="light-2">
                     <div class="shop-card-icon">☀️</div>
                     <h4 class="shop-card-title">Tema Claro 2</h4>
                     <p class="shop-card-desc">Paleta suave e moderna com tons pastel.</p>
                     <button class="btn-option" onclick="app.comprarTemaNaLoja('light-2')">Comprar por 100 pts</button>
                 </div>
 
-                <div class="shop-card" data-tags="ofertas visual temas claro">
+                <div class="shop-card" data-tags="ofertas visual temas claro" data-cosmetic-id="light-3">
                     <div class="shop-card-icon">☀️</div>
                     <h4 class="shop-card-title">Tema Claro 3</h4>
                     <p class="shop-card-desc">Estilo orgânico e relaxante para longas sessões.</p>
                     <button class="btn-option" onclick="app.comprarTemaNaLoja('light-3')">Comprar por 150 pts</button>
                 </div>
 
-                <div class="shop-card" data-tags="ofertas visual temas claro">
+                <div class="shop-card" data-tags="ofertas visual temas claro" data-cosmetic-id="light-4">
                     <div class="shop-card-icon">☀️</div>
                     <h4 class="shop-card-title">Tema Claro 4</h4>
                     <p class="shop-card-desc">Visual energético com detalhes em verde-lima.</p>
                     <button class="btn-option" onclick="app.comprarTemaNaLoja('light-4')">Comprar por 200 pts</button>
                 </div>
 
-                <div class="shop-card" data-tags="ofertas visual">
+                <div class="shop-card" data-tags="ofertas visual" data-cosmetic-id="light-5">
                     <div class="shop-card-icon">☀️</div>
                     <h4 class="shop-card-title">Tema Claro 5</h4>
                     <p class="shop-card-desc">Contraste equilibrado em tons de creme e roxo.</p>
                     <button class="btn-option" onclick="app.comprarTemaNaLoja('light-5')">Comprar por 250 pts</button>
                 </div>
 
-                <div class="shop-card" data-tags="ofertas visual">
+                <div class="shop-card" data-tags="ofertas visual" data-cosmetic-id="light-6">
                     <div class="shop-card-icon">☀️</div>
                     <h4 class="shop-card-title">Tema Claro 6</h4>
                     <p class="shop-card-desc">Visual refrescante em tons de azul e laranja.</p>
                     <button class="btn-option" onclick="app.comprarTemaNaLoja('light-6')">Comprar por 300 pts</button>
                 </div>
 
-                <div class="shop-card" data-tags="ofertas visual">
+                <div class="shop-card" data-tags="ofertas visual" data-cosmetic-id="light-7">
                     <div class="shop-card-icon">☀️</div>
                     <h4 class="shop-card-title">Tema Claro 7</h4>
                     <p class="shop-card-desc">Fundo claro combinado com detalhes em roxo escuro.</p>
                     <button class="btn-option" onclick="app.comprarTemaNaLoja('light-7')">Comprar por 350 pts</button>
                 </div>
 
-                <div class="shop-card" data-tags="ofertas visual">
+                <div class="shop-card" data-tags="ofertas visual" data-cosmetic-id="dark-2">
                     <div class="shop-card-icon">🌙</div>
                     <h4 class="shop-card-title">Tema Escuro 2</h4>
                     <p class="shop-card-desc">Fundo asfalto escuro com realces em vermelho vibrante.</p>
                     <button class="btn-option" onclick="app.comprarTemaNaLoja('dark-2')">Comprar por 150 pts</button>
                 </div>
 
-                <div class="shop-card" data-tags="ofertas visual">
+                <div class="shop-card" data-tags="ofertas visual" data-cosmetic-id="dark-3">
                     <div class="shop-card-icon">🌙</div>
                     <h4 class="shop-card-title">Tema Escuro 3</h4>
                     <p class="shop-card-desc">Paleta neon cibernética sobre fundo vinho escuro.</p>
                     <button class="btn-option" onclick="app.comprarTemaNaLoja('dark-3')">Comprar por 200 pts</button>
                 </div>
 
-                <div class="shop-card" data-tags="ofertas visual">
+                <div class="shop-card" data-tags="ofertas visual" data-cosmetic-id="dark-4">
                     <div class="shop-card-icon">🌙</div>
                     <h4 class="shop-card-title">Tema Escuro 4</h4>
                     <p class="shop-card-desc">Imersão total em tons profundos de roxo e azul.</p>
                     <button class="btn-option" onclick="app.comprarTemaNaLoja('dark-4')">Comprar por 250 pts</button>
                 </div>
 
-                <div class="shop-card" data-tags="ofertas visual">
+                <div class="shop-card" data-tags="ofertas visual" data-cosmetic-id="dark-5">
                     <div class="shop-card-icon">🌙</div>
                     <h4 class="shop-card-title">Tema Escuro 5</h4>
                     <p class="shop-card-desc">Estilo minimalista futurista com detalhes ciano.</p>
                     <button class="btn-option" onclick="app.comprarTemaNaLoja('dark-5')">Comprar por 300 pts</button>
                 </div>
 
-                <div class="shop-card" data-tags="ofertas visual">
+                <div class="shop-card" data-tags="ofertas visual" data-cosmetic-id="dark-6">
                     <div class="shop-card-icon">🌙</div>
                     <h4 class="shop-card-title">Tema Escuro 6</h4>
                     <p class="shop-card-desc">Visual aconchegante em tons terrosos e verde floresta.</p>
                     <button class="btn-option" onclick="app.comprarTemaNaLoja('dark-6')">Comprar por 350 pts</button>
                 </div>
 
-                <div class="shop-card" data-tags="ofertas visual">
+                <div class="shop-card" data-tags="ofertas visual" data-cosmetic-id="dark-7">
                     <div class="shop-card-icon">🌙</div>
                     <h4 class="shop-card-title">Tema Escuro 7</h4>
                     <p class="shop-card-desc">Visual premium com realces magenta e dourados.</p>
                     <button class="btn-option" onclick="app.comprarTemaNaLoja('dark-7')">Comprar por 400 pts</button>
                 </div>
 
-                <div class="shop-card" data-tags="ofertas visual">
+                <div class="shop-card" data-tags="ofertas visual" data-cosmetic-id="dark-1">
                     <div class="shop-card-icon">🌟</div>
                     <h4 class="shop-card-title">Tema Escuro 1</h4>
                     <p class="shop-card-desc">Estilo customizado premium com tons verdes marcantes.</p>
                     <button class="btn-option" onclick="app.comprarTemaNaLoja('dark-1')">Comprar por 100 pts</button>
                 </div>
 
-                <div class="shop-card" data-tags="ofertas visual">
+                <div class="shop-card" data-tags="ofertas visual" data-cosmetic-id="double">
                     <div class="shop-card-icon">🔤</div>
                     <h4 class="shop-card-title" style="font-family: monospace;">Fonte: Double Struck</h4>
                     <p class="shop-card-desc">Modifique a tipografia do painel para o formato Double Struck.</p>
                     <button class="btn-option" onclick="app.comprarTemaNaLoja('double')">Comprar por 150 pts</button>
                 </div>
 
-                <div class="shop-card" data-tags="ofertas visual">
+                <div class="shop-card" data-tags="ofertas visual" data-cosmetic-id="serif-bold">
                     <div class="shop-card-icon">🔤</div>
                     <h4 class="shop-card-title" style="font-style: italic; font-weight: bold;">Fonte: Serif Bold Italic</h4>
                     <p class="shop-card-desc">Altere o texto do jogo para uma variante elegante e serifada.</p>
                     <button class="btn-option" onclick="app.comprarTemaNaLoja('serif-bold')">Comprar por 160 pts</button>
                 </div>
 
-                <div class="shop-card" data-tags="ofertas visual">
+                <div class="shop-card" data-tags="ofertas visual" data-cosmetic-id="lobster">
                     <div class="shop-card-icon">🔤</div>
                     <h4 class="shop-card-title" style="font-family: 'Lobster', sans-serif;">Fonte: Lobster</h4>
                     <p class="shop-card-desc">Deixe a interface com o estilo descontraído da fonte Lobster.</p>
                     <button class="btn-option" onclick="app.comprarTemaNaLoja('lobster')">Comprar por 130 pts</button>
                 </div>
 
-                <div class="shop-card" data-tags="ofertas visual">
+                <div class="shop-card" data-tags="ofertas visual" data-cosmetic-id="times">
                     <div class="shop-card-icon">🔤</div>
                     <h4 class="shop-card-title" style="font-family: 'Times New Roman', serif;">Fonte: Times New Roman</h4>
                     <p class="shop-card-desc">Aplique a clássica tipografia acadêmica Times New Roman.</p>

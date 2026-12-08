@@ -875,6 +875,16 @@ body[data-font="serif-bold"] { --fonte-principal: 'Times New Roman', serif; font
             font-weight: 700;
         }
 
+        .roadmap-node.locked .level-card {
+            cursor: not-allowed;
+            opacity: 0.68;
+        }
+
+        .roadmap-unavailable {
+            color: var(--cor-texto-secundario);
+            font-size: 0.85rem;
+        }
+
         .chapter-header h2 {
             font-size: 1.3rem; text-transform: uppercase; letter-spacing: 0.14em;
             background: var(--grad-primary);
@@ -3057,6 +3067,25 @@ button:focus-visible {
     gap: 22px;
 }
 
+.room-layout-lobby {
+    grid-template-columns: minmax(300px, 420px) minmax(0, 1fr);
+    align-items: stretch;
+}
+
+.room-layout-lobby .room-public-panel {
+    display: none;
+}
+
+.room-layout-lobby .room-main-panel {
+    grid-column: 1;
+    display: flex;
+    flex-direction: column;
+}
+
+.room-layout-lobby .room-activities-panel {
+    grid-column: 2;
+}
+
 .room-public-panel {
     min-width: 0;
     padding: 20px;
@@ -3228,6 +3257,10 @@ button:focus-visible {
 }
 
 .room-lobby {
+    display: flex;
+    flex: 1;
+    flex-direction: column;
+    max-width: 420px;
     padding-top: 4px;
 }
 
@@ -3242,9 +3275,9 @@ button:focus-visible {
 .room-code-panel {
     display: grid;
     justify-items: start;
-    gap: 12px;
-    margin-top: 24px;
-    padding: 20px;
+    gap: 8px;
+    margin-top: auto;
+    padding: 14px;
     border: 1px solid var(--borda-card);
     border-radius: var(--radius-lg);
     background: var(--bg-card);
@@ -3258,8 +3291,8 @@ button:focus-visible {
 .room-code-panel strong {
     color: var(--cor-principal);
     font-family: 'JetBrains Mono', monospace !important;
-    font-size: clamp(1.25rem, 4vw, 1.8rem);
-    letter-spacing: 0.12em;
+    font-size: 1.05rem;
+    letter-spacing: 0.08em;
 }
 
 .room-members {
@@ -3279,9 +3312,206 @@ button:focus-visible {
 }
 
 .room-members li {
-    padding: 10px 14px;
-    border-radius: var(--radius-sm);
+    padding: 9px 0;
+    border-bottom: 1px solid var(--borda-card);
+}
+
+.room-activities-panel {
+    min-width: 0;
+    border: 1px solid var(--borda-card);
+    border-radius: var(--radius-lg);
     background: var(--bg-card);
+    overflow: hidden;
+}
+
+.room-activities-tablist {
+    display: flex;
+    border-bottom: 1px solid var(--borda-card);
+}
+
+.room-activities-tab {
+    padding: 12px 18px;
+    border: 0;
+    border-bottom: 2px solid transparent;
+    background: transparent;
+    color: var(--cor-texto-secundario);
+    cursor: pointer;
+    font: inherit;
+    font-weight: 700;
+}
+
+.room-activities-tab.is-active {
+    border-bottom-color: var(--cor-principal);
+    color: var(--cor-principal);
+}
+
+.room-activities-content {
+    padding: 20px;
+}
+
+.room-activities-heading h2,
+.room-activity-editor-heading h2,
+.room-activity-form h3,
+.room-activity-card h3 {
+    margin: 0;
+    font-size: 1.1rem;
+}
+
+.room-activities-heading p,
+.room-activity-form small,
+.room-activity-meta,
+.room-activity-completions {
+    color: var(--cor-texto-secundario);
+    font-size: 0.9rem;
+}
+
+.room-activities-heading p {
+    margin: 6px 0 16px;
+}
+
+.room-activities-heading,
+.room-activity-editor-heading {
+    display: flex;
+    align-items: flex-start;
+    justify-content: space-between;
+    gap: 12px;
+}
+
+.room-activities-heading > div {
+    min-width: 0;
+}
+
+.room-activity-editor-heading {
+    align-items: center;
+    margin-bottom: 16px;
+}
+
+.room-activity-form {
+    display: flex;
+    flex-direction: column;
+    gap: 9px;
+    margin-bottom: 20px;
+    padding: 16px;
+    border: 1px solid var(--borda-card);
+    border-radius: var(--radius-sm);
+    background: var(--bg-card-strong);
+}
+
+.room-activity-form label,
+.room-activity-field label {
+    color: var(--cor-texto-secundario);
+    font-size: 0.9rem;
+}
+
+.room-activity-form input,
+.room-activity-form select,
+.room-activity-form textarea,
+.room-activity-answer-input {
+    width: 100%;
+    box-sizing: border-box;
+    padding: 10px 12px;
+    border: 1px solid var(--borda-card);
+    border-radius: var(--radius-sm);
+    background: var(--bg-input);
+    color: var(--cor-texto);
+    font: inherit;
+}
+
+.room-activity-form textarea {
+    resize: vertical;
+}
+
+.room-activity-field {
+    display: grid;
+    gap: 8px;
+}
+
+.room-activity-form-actions,
+.room-activity-card-actions {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 8px;
+}
+
+.room-activities-list {
+    display: grid;
+    gap: 12px;
+}
+
+.room-activity-card {
+    display: grid;
+    gap: 10px;
+    padding: 16px;
+    border: 1px solid var(--borda-card);
+    border-radius: var(--radius-sm);
+    background: var(--bg-card-strong);
+}
+
+.room-activity-card p {
+    margin: 0;
+    line-height: 1.5;
+    overflow-wrap: anywhere;
+}
+
+.room-activity-card-header {
+    display: flex;
+    align-items: flex-start;
+    justify-content: space-between;
+    gap: 12px;
+}
+
+.room-activity-card-actions button,
+.room-activity-answer-form button {
+    padding: 8px 12px;
+}
+
+.room-activity-answer-form {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+}
+
+.room-activity-answer-form .room-activity-answer-input {
+    min-width: 0;
+    flex: 1;
+}
+
+.room-activity-completions {
+    margin: 0;
+    padding: 8px 0 0;
+    list-style: none;
+    display: grid;
+    gap: 4px;
+}
+
+.room-activity-completions li {
+    padding: 6px 0;
+    border-bottom: 1px solid var(--borda-card);
+}
+
+.room-activity-feedback {
+    color: var(--cor-texto-secundario);
+    font-size: 0.9rem;
+}
+
+.room-activity-feedback-error {
+    color: #b42318;
+}
+
+.room-activity-feedback-success {
+    color: #16803c;
+}
+
+@media (max-width: 600px) {
+    .room-activities-heading {
+        flex-direction: column;
+    }
+
+    .room-activity-editor-heading {
+        align-items: flex-start;
+        flex-direction: column;
+    }
 }
 
 @media (max-width: 600px) {
@@ -3308,5 +3538,9 @@ button:focus-visible {
 @media (max-width: 850px) {
     .room-layout {
         grid-template-columns: 1fr;
+    }
+
+    .room-layout-lobby .room-activities-panel {
+        grid-column: 1;
     }
 }

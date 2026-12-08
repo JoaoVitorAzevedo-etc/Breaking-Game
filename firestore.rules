@@ -14,6 +14,14 @@ service cloud.firestore {
       return /databases/$(database)/documents/salas/$(salaId)/membros/$(userId);
     }
 
+    function atividadePath(salaId, atividadeId) {
+      return /databases/$(database)/documents/salas/$(salaId)/atividades/$(atividadeId);
+    }
+
+    function gabaritoPath(salaId, atividadeId) {
+      return /databases/$(database)/documents/salas/$(salaId)/atividades/$(atividadeId)/gabarito/privado;
+    }
+
     function codigoPath(codigo) {
       return /databases/$(database)/documents/codigosSala/$(codigo);
     }
@@ -24,6 +32,42 @@ service cloud.firestore {
 
     function isMember(salaId) {
       return signedIn() && exists(membroPath(salaId, request.auth.uid));
+    }
+
+    function isRoomOwner(salaId) {
+      return signedIn() && get(salaPath(salaId)).data.ownerUid == request.auth.uid;
+    }
+
+    function validActivity(data) {
+      return data.keys().hasAll(['titulo', 'tipo', 'enunciado', 'faseId', 'criadoPor', 'criadoEm', 'atualizadoEm'])
+        && data.keys().hasOnly(['titulo', 'tipo', 'enunciado', 'faseId', 'criadoPor', 'criadoEm', 'atualizadoEm'])
+        && data.titulo is string
+        && data.titulo.size() > 0
+        && data.titulo.size() <= 70
+        && data.tipo in ['resposta', 'fase']
+        && data.enunciado is string
+        && data.enunciado.size() <= 1000
+        && (data.tipo == 'fase'
+          ? data.faseId is int && data.faseId >= 1 && data.faseId <= 14 && data.enunciado == ''
+          : data.faseId == null && data.enunciado.size() > 0);
+    }
+
+    function validActivityCompletion(salaId, atividadeId, userId) {
+      let atividade = get(atividadePath(salaId, atividadeId)).data;
+      return request.resource.data.uid == userId
+        && request.resource.data.concluidaEm == request.time
+        && (atividade.tipo == 'resposta'
+          ? request.resource.data.keys().hasAll(['uid', 'resposta', 'concluidaEm'])
+            && request.resource.data.keys().hasOnly(['uid', 'resposta', 'concluidaEm'])
+            && request.resource.data.resposta is string
+            && request.resource.data.resposta in get(gabaritoPath(salaId, atividadeId)).data.respostasAceitas
+          : request.resource.data.keys().hasAll(['uid', 'faseId', 'acertos', 'totalPerguntas', 'concluidaEm'])
+            && request.resource.data.keys().hasOnly(['uid', 'faseId', 'acertos', 'totalPerguntas', 'concluidaEm'])
+            && request.resource.data.faseId == atividade.faseId
+            && request.resource.data.totalPerguntas == (atividade.faseId == 14 ? 10 : 5)
+            && request.resource.data.acertos is int
+            && request.resource.data.acertos >= 0
+            && request.resource.data.acertos <= request.resource.data.totalPerguntas);
     }
 
     function submittedCode(codigo) {
@@ -77,6 +121,47 @@ service cloud.firestore {
             || validJoinProof(salaId)
           );
         allow update, delete: if false;
+      }
+
+      match /atividades/{atividadeId} {
+        allow read: if isMember(salaId);
+        allow create: if isMember(salaId)
+          && isRoomOwner(salaId)
+          && validActivity(request.resource.data)
+          && request.resource.data.criadoPor == request.auth.uid
+          && request.resource.data.criadoEm == request.time
+          && request.resource.data.atualizadoEm == request.time;
+        allow update: if isMember(salaId)
+          && isRoomOwner(salaId)
+          && validActivity(request.resource.data)
+          && request.resource.data.criadoPor == resource.data.criadoPor
+          && request.resource.data.criadoEm == resource.data.criadoEm
+          && request.resource.data.atualizadoEm == request.time;
+        allow delete: if isRoomOwner(salaId);
+
+        match /gabarito/{gabaritoId} {
+          allow get: if isRoomOwner(salaId) && gabaritoId == 'privado';
+          allow list: if false;
+          allow create, update: if isRoomOwner(salaId)
+            && gabaritoId == 'privado'
+            && request.resource.data.keys().hasOnly(['respostasAceitas'])
+            && request.resource.data.respostasAceitas is list
+            && request.resource.data.respostasAceitas.size() > 0
+            && request.resource.data.respostasAceitas.size() <= 30;
+          allow delete: if isRoomOwner(salaId) && gabaritoId == 'privado';
+        }
+
+        match /conclusoes/{userId} {
+          allow get: if isMember(salaId)
+            && (isRoomOwner(salaId) || request.auth.uid == userId);
+          allow list: if isRoomOwner(salaId);
+          allow create: if isMember(salaId)
+            && signedIn()
+            && request.auth.uid == userId
+            && validActivityCompletion(salaId, atividadeId, userId);
+          allow update: if false;
+          allow delete: if isRoomOwner(salaId);
+        }
       }
     }
 

@@ -50,6 +50,64 @@ function extrairOpcoes(texto, resposta) {
     };
 }
 
+export function parseQuestoesModulos(markdown) {
+    const topicos = {};
+    let topicoAtual = null;
+    let dificuldadeAtual = null;
+    let gabaritos = {};
+
+    for (const linha of markdown.split(/\r?\n/)) {
+        const cabecalhoTopico = linha.match(/^## ([0-9]+\.[0-9]+)/);
+        if (cabecalhoTopico) {
+            topicoAtual = cabecalhoTopico[1];
+            topicos[topicoAtual] = {};
+            dificuldadeAtual = null;
+            gabaritos = {};
+            continue;
+        }
+
+        const cabecalhoDificuldade = linha.match(/^### (.+)$/);
+        if (cabecalhoDificuldade && topicoAtual) {
+            const dificuldade = dificuldades.get(normalizarTexto(cabecalhoDificuldade[1].trim()));
+            if (!dificuldade) continue;
+            dificuldadeAtual = dificuldade;
+            topicos[topicoAtual][dificuldade] = [];
+            continue;
+        }
+
+        const gabarito = linha.match(/^\*\*Gabarito:\*\*\s*(.+)$/i);
+        if (gabarito && topicoAtual && dificuldadeAtual) {
+            gabaritos = Object.fromEntries([...gabarito[1].matchAll(/(\d+)-([A-D])/gi)].map(match => [match[1], match[2].toUpperCase()]));
+            continue;
+        }
+
+        const questao = linha.match(/^\*\*(\d+)\.\*\*\s*(.+)$/);
+        if (questao && topicoAtual && dificuldadeAtual) {
+            topicos[topicoAtual][dificuldadeAtual].push({ numero: Number(questao[1]), pergunta: questao[2].trim(), opcoes: [] });
+            continue;
+        }
+
+        const opcao = linha.match(/^([A-D])\)\s*(.+)$/);
+        if (opcao && topicoAtual && dificuldadeAtual) {
+            const perguntas = topicos[topicoAtual][dificuldadeAtual];
+            perguntas[perguntas.length - 1]?.opcoes.push(opcao[2].trim());
+        }
+
+        if (/^-{3,}$/.test(linha) && topicoAtual && dificuldadeAtual) {
+            const perguntas = topicos[topicoAtual][dificuldadeAtual];
+            perguntas.forEach(item => {
+                const letra = gabaritos[String(item.numero)] || gabaritos[String(perguntas.indexOf(item) + 1)];
+                if (!letra) throw new Error(`Gabarito ausente para ${topicoAtual}, nível ${dificuldadeAtual}, questão ${item.numero}`);
+                item.resposta = 'ABCD'.indexOf(letra);
+                item.explicacao = `A alternativa correta é ${item.opcoes[item.resposta]}.`;
+                item.dica = 'Releia o conceito correspondente e compare as alternativas.';
+            });
+        }
+    }
+
+    return topicos;
+}
+
 export function parseBancoPerguntas(markdown) {
     const fases = {};
     const resumosDificuldade = {};

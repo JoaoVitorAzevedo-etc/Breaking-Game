@@ -324,7 +324,7 @@ Cada fase tem 20 perguntas: 5 fáceis, 5 médias, 5 difíceis e 5 de nível vest
 
 ---
 
-## FASE 11: Funções Orgânicas
+## FASE 11: Química Orgânica
 
 ### Fácil
 1. O grupo –OH caracteriza a função: a) Álcool b) Ácido c) Aldeído. **Resposta: a**
@@ -356,7 +356,7 @@ Cada fase tem 20 perguntas: 5 fáceis, 5 médias, 5 difíceis e 5 de nível vest
 
 ---
 
-## FASE 12: Reações Orgânicas
+## FASE 12: Reações Químicas
 
 ### Fácil
 1. A combustão completa de um hidrocarboneto produz: a) CO₂ e H₂O b) CO e H₂. **Resposta: a**
