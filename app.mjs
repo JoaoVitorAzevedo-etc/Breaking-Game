@@ -339,27 +339,29 @@ const app = {
             },
 
             obterPerfilPadrao() {
+                const itensCompletos = this.temasDisponiveis.map(item => item.id);
+
                 return {
                     nome: "user",
-                    pontuacaoTotal: 0,
-                    nivelMaximo: 1,
-                    badges: [],
+                    pontuacaoTotal: 100000,
+                    nivelMaximo: 14,
+                    badges: this.obterCatalogoBadges(),
                     historico: [],
                     dificuldade: 'facil',
                     temaCurrent: "light-1",
                     tamanhoFonte: "medio",
                     avatarUrl: "",
-                    itensComprados: ["light-1", "inter"],
-                    bonusDobroPontos: { fasesRestantes: 0 },
-                    dicasCompradas: 0,
-                    elementosDesbloqueados: []
+                    itensComprados: itensCompletos,
+                    bonusDobroPontos: { fasesRestantes: 3 },
+                    dicasCompradas: 100,
+                    elementosDesbloqueados: this.elementosQuimicos.map(elemento => elemento.numero)
                 };
             },
 
             obterPerfilUser0() {
                 return {
                     nome: "user0",
-                    pontuacaoTotal: 9999,
+                    pontuacaoTotal: 100000,
                     nivelMaximo: 14,
                     badges: this.obterCatalogoBadges(),
                     historico: [
