@@ -1,0 +1,17 @@
+/* Quadro de idiomas */
+#quadro-idiomas { position: fixed; left: 18px; bottom: 18px; z-index: 100000; display: flex; flex-direction: column-reverse; align-items: flex-start; gap: 8px; }
+#quadro-idiomas button { font: inherit; font-size: 0.85rem; font-weight: 600; cursor: pointer; color: var(--cor-texto); background: var(--glass-bg-strong); border: 1px solid var(--glass-border); }
+#idiomas-botao { padding: 10px 16px; border-radius: 999px; box-shadow: var(--glass-shadow); }
+#idiomas-lista { display: flex; flex-direction: column; gap: 6px; padding: 10px; min-width: 190px; border-radius: 14px; background: var(--bg-input); border: 1px solid var(--borda-card); box-shadow: var(--glass-shadow-lg); }
+#idiomas-lista[hidden] { display: none; }
+#idiomas-lista button { padding: 8px 12px; border-radius: 8px; text-align: left; }
+#quadro-idiomas button[aria-pressed="true"] { border-color: var(--cor-principal); color: var(--cor-principal); }
+#quadro-idiomas button:hover, #quadro-idiomas button:focus-visible { border-color: var(--cor-principal); }
+
+/* Esconde os elementos visuais do tradutor do Google */
+#google_translate_element, .goog-te-banner-frame, iframe.skiptranslate, #goog-gt-tt { display: none !important; }
+body { top: 0 !important; }
+
+@media (max-width: 768px) {
+    #quadro-idiomas { left: 10px; bottom: auto; top: 68px; flex-direction: column; }
+}
