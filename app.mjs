@@ -1,4 +1,5 @@
 import { registrarDesempenhoGrafico, resumirDesempenhoGrafico } from './graficos.mjs';
+import { verificarViradaAnoDesempenho as aplicarViradaAnoDesempenho } from './game/desempenho.mjs';
 import { parseBancoPerguntas, parseQuestoesModulos } from './banco-perguntas.mjs';
 import { reduzirPontos } from './game/pontuacao.mjs';
 import {
@@ -110,6 +111,7 @@ const app = {
             ordemFaseAtual: null,
             sons: {},
             desempenhoChart: null,
+            intervaloVerificacaoHistorico: null,
             graficosMinigameChart: null,
             memoryMatch: { dificuldade: 'facil', cartas: [], abertas: [], pares: 0, erros: 0, pontuacao: 0, inicio: 0, timer: null, bloqueado: false },
             periodicGraph: { dificuldade: 'facil', propriedade: null, elementos: [], colocados: 0, tentativas: 0, pontuacao: 0, finalizado: false },
@@ -159,32 +161,48 @@ const app = {
                 const player = document.getElementById('music-player');
                 if (!player) return;
 
-                const telasSemPlayer = [
+                const telasPermitidas = ['main-menu', 'levels-screen'];
+                const telasQueBloqueiamPlayer = [
                     'login-screen',
                     'tutorial-intro-screen',
-                    'levels-screen',
                     'conceito-box',
                     'question-box',
                     'stats-screen',
                     'final-warning-screen',
                     'auxiliar-screen',
                     'minigame-screen',
-                    'rooms-screen'
+                    'rooms-screen',
+                    'config-screen',
+                    'inventory-screen',
+                    'profile-screen',
+                    'shop-screen',
+                    'ranking-screen',
+                    'periodic-table-screen'
                 ];
+                const overlay = document.getElementById('modal-overlay');
+                const telasObservadas = [...telasPermitidas, ...telasQueBloqueiamPlayer]
+                    .map(id => document.getElementById(id))
+                    .filter(Boolean);
 
                 const atualizar = () => {
-                    const playerDeveFicarOculto = telasSemPlayer.some(id => {
+                    const telaPermitidaVisivel = telasPermitidas.some(id => {
                         const tela = document.getElementById(id);
                         return tela && getComputedStyle(tela).display !== 'none';
                     });
+                    const telaQueBloqueiaVisivel = telasQueBloqueiamPlayer.some(id => {
+                        const tela = document.getElementById(id);
+                        return tela && getComputedStyle(tela).display !== 'none';
+                    });
+                    const playerDeveFicarOculto = !telaPermitidaVisivel
+                        || telaQueBloqueiaVisivel
+                        || (overlay && getComputedStyle(overlay).display !== 'none');
                     player.classList.toggle('music-player-hidden', playerDeveFicarOculto);
                     player.setAttribute('aria-hidden', String(playerDeveFicarOculto));
                 };
 
                 atualizar();
-                telasSemPlayer.forEach(id => {
-                    const tela = document.getElementById(id);
-                    if (tela) new MutationObserver(atualizar).observe(tela, { attributes: true, attributeFilter: ['style'] });
+                [...telasObservadas, overlay].filter(Boolean).forEach(tela => {
+                    new MutationObserver(atualizar).observe(tela, { attributes: true, attributeFilter: ['style'] });
                 });
 
                 const atualizarEstadoExpandido = () => {
@@ -307,6 +325,29 @@ const app = {
                     return dados ? JSON.parse(dados) : padraoValor;
                 } catch (e) {
                     return padraoValor;
+                }
+            },
+
+            verificarViradaAnoDesempenho(persistir = true) {
+                if (!this.usuarioAtual || !this.contaPadrao) return false;
+
+                const resultado = aplicarViradaAnoDesempenho(this.contaPadrao);
+                if (resultado.limpo && this.isLocalStorageAvailable()) {
+                    localStorage.removeItem(`historico_${this.usuarioAtual}`);
+                }
+                if (resultado.atualizado && persistir) {
+                    this.salvarDados(`usuario_${this.usuarioAtual}`, this.contaPadrao);
+                }
+                return resultado.atualizado;
+            },
+
+            inicializarVerificacaoAnualDesempenho() {
+                this.verificarViradaAnoDesempenho(false);
+                if (!this.intervaloVerificacaoHistorico) {
+                    this.intervaloVerificacaoHistorico = setInterval(
+                        () => this.verificarViradaAnoDesempenho(),
+                        60_000
+                    );
                 }
             },
 
@@ -761,6 +802,7 @@ const app = {
                 this.usuarioAtual = nome;
                 this.usuario = nome;
                 this.contaPadrao = Object.assign(this.obterPerfilPadrao(), perfilSalvo || {}, { nome });
+                this.inicializarVerificacaoAnualDesempenho();
                 this.salvarDados('nomeUsuario', nome);
                 this.salvarDados('usuarioAtual', nome);
                 this.salvarDados(`usuario_${nome}`, this.contaPadrao, false);
