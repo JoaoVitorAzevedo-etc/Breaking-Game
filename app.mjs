@@ -459,6 +459,7 @@ const app = {
                 if (Number(nivel) === 14) return this.questoes.nivel14;
 
                 const topicosPorFase = {
+                    15: '1.1',
                     1: '1.3',
                     5: '1.2',
                     2: '2.4',
@@ -527,7 +528,7 @@ const app = {
                 {
                     titulo: "Módulo 1: Matéria, Energia e Laboratório",
                     fases: [
-                        { tag: "1.1", nome: "Matéria, energia e transformações" },
+                        { id: 15, ordem: 0, tag: "1.1", nome: "Matéria, energia e transformações" },
                         { id: 5, ordem: 1, tag: "1.2", nome: "Estados físicos e mudanças de fase" },
                         { id: 1, ordem: 2, tag: "1.3", nome: "Métodos de separação de misturas" },
                         { tag: "1.4", nome: "Laboratório: vidrarias, medição e segurança" }
@@ -4598,13 +4599,17 @@ escaparHTML(texto) {
                     if (roadmapContent) roadmapContent.innerHTML += `<div class="chapter-header"><h2>${cap.titulo}</h2></div>`;
                     cap.fases.forEach(fase => {
                         const temPerguntas = Number.isInteger(fase.id);
-                        const isLocked = !temPerguntas || (fase.id !== 14 && fase.ordem > perfil.nivelMaximo);
-                        const nodeClass = "roadmap-node " + (isLocked ? "locked" : (fase.ordem === perfil.nivelMaximo ? "unlocked current" : "unlocked completed"));
+                        const isLocked = !temPerguntas || (fase.tag !== '1.1' && fase.id !== 14 && fase.ordem > perfil.nivelMaximo);
+                        const nodeClass = "roadmap-node " + (isLocked
+                            ? "locked"
+                            : (fase.tag === '1.1'
+                                ? "unlocked current"
+                                : (fase.ordem === perfil.nivelMaximo ? "unlocked current" : "unlocked completed")));
                         if (roadmapContent) {
                             const atributosInteracao = isLocked
                                 ? 'role="group" aria-disabled="true" tabindex="-1"'
                                 : `role="button" tabindex="0" onclick="app.iniciarNivel(${fase.id}, '${fase.tag}', ${fase.ordem || 'null'})" onkeydown="if(event.key==='Enter'||event.key===' '){event.preventDefault(); app.iniciarNivel(${fase.id}, '${fase.tag}', ${fase.ordem || 'null'});}"`;
-                            const status = temPerguntas ? '' : '<small class="roadmap-unavailable">Conteúdo em preparação</small>';
+                            const status = temPerguntas ? '' : '<small class="roadmap-unavailable">libere concluindo a fase anterior</small>';
                             roadmapContent.innerHTML += `<div class="${nodeClass}"><div class="level-card" ${atributosInteracao}><div class="level-title">${fase.tag} - ${fase.nome}</div>${status}</div></div>`;
                         }
                     });
