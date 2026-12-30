@@ -113,6 +113,7 @@ const app = {
             ordemFaseAtual: null,
             sons: {},
             desempenhoChart: null,
+            graficosEstudoChart: null,
             intervaloVerificacaoHistorico: null,
             graficosMinigameChart: null,
             memoryMatch: { dificuldade: 'facil', cartas: [], abertas: [], pares: 0, erros: 0, pontuacao: 0, inicio: 0, timer: null, bloqueado: false },
@@ -4037,6 +4038,7 @@ escaparHTML(texto) {
                 document.getElementById('organica-view').style.display = 'none';
                 document.getElementById('misturas-view').style.display = 'none';
                 document.getElementById('eletronegatividade-view').style.display = 'none';
+                document.getElementById('graficos-view').style.display = 'none';
                 document.getElementById('gabaritos-view').style.display = 'none';
                 document.getElementById('element-info').classList.remove('show');
 
@@ -4056,6 +4058,10 @@ escaparHTML(texto) {
                     document.getElementById('eletronegatividade-view').style.display = 'block';
                     document.getElementById('periodic-content-header').textContent = '⚡ Eletronegatividade';
                     this.renderizarEletronegatividade();
+                } else if (view === 'graficos') {
+                    document.getElementById('graficos-view').style.display = 'block';
+                    document.getElementById('periodic-content-header').textContent = '📈 Gráficos';
+                    this.renderizarGraficosEstudo();
                 } else if (view === 'gabaritos') {
                     document.getElementById('gabaritos-view').style.display = 'block';
                     document.getElementById('periodic-content-header').textContent = '📝 Gabaritos e Explicações';
@@ -4149,6 +4155,53 @@ escaparHTML(texto) {
 
                 container.innerHTML = html;
             },
+            renderizarGraficosEstudo() {
+                const canvas = document.getElementById('estudo-eletronegatividade-chart');
+                if (this.graficosEstudoChart) this.graficosEstudoChart.destroy();
+
+                const periodos = [
+                    { label: '2º período', numeros: [3, 4, 5, 6, 7, 8, 9, 10], cor: '#4f46e5' },
+                    { label: '3º período', numeros: [11, 12, 13, 14, 15, 16, 17, 18], cor: '#06b6d4' }
+                ];
+                const grupos = ['1', '2', '13', '14', '15', '16', '17', '18'];
+
+                this.graficosEstudoChart = new Chart(canvas.getContext('2d'), {
+                    type: 'line',
+                    data: {
+                        labels: grupos,
+                        datasets: periodos.map(periodo => ({
+                            label: periodo.label,
+                            data: periodo.numeros.map(numero => this.eletronegatividades[numero]),
+                            borderColor: periodo.cor,
+                            backgroundColor: periodo.cor,
+                            tension: 0.25,
+                            spanGaps: false
+                        }))
+                    },
+                    options: {
+                        responsive: true,
+                        maintainAspectRatio: false,
+                        scales: {
+                            y: {
+                                beginAtZero: true,
+                                title: { display: true, text: 'Eletronegatividade (Pauling)', color: 'var(--cor-texto)' },
+                                ticks: { color: 'var(--cor-texto)' },
+                                grid: { color: 'rgba(148, 163, 184, 0.25)' }
+                            },
+                            x: {
+                                title: { display: true, text: 'Grupo', color: 'var(--cor-texto)' },
+                                ticks: { color: 'var(--cor-texto)' },
+                                grid: { display: false }
+                            }
+                        },
+                        plugins: {
+                            legend: { labels: { color: 'var(--cor-texto)' } },
+                            tooltip: { backgroundColor: 'rgba(15, 23, 42, 0.95)', titleColor: '#fff', bodyColor: '#fff' }
+                        }
+                    }
+                });
+            },
+
             renderizarEletronegatividade() {
                 const grid = document.getElementById('electro-grid');
                 if (grid.children.length > 0) return;

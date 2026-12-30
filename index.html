@@ -784,6 +784,7 @@
                 <button class="periodic-menu-btn" onclick="app.mostrarTabelaPeriodicaView('organica', this)">🔗 Química Orgânica</button>
                 <button class="periodic-menu-btn" onclick="app.mostrarTabelaPeriodicaView('misturas', this)">⚗️ Misturas</button>
                 <button class="periodic-menu-btn" onclick="app.mostrarTabelaPeriodicaView('eletronegatividade', this)">⚡ Eletronegatividade</button>
+                <button class="periodic-menu-btn" onclick="app.mostrarTabelaPeriodicaView('graficos', this)">📈 Gráficos</button>
                 <button class="periodic-menu-btn" onclick="app.mostrarTabelaPeriodicaView('gabaritos', this)">✅ Gabaritos</button>
                 <button class="periodic-menu-btn conceitos-btn" onclick="app.abrirSeletorConceitos()">📖 Ver Conceitos</button>
                 <button class="periodic-menu-btn minigame-btn" onclick="app.abrirMinigames()">🎮 Minigames</button>
@@ -821,6 +822,15 @@
                         </div>
                         <div style="margin-top: 20px; color: var(--cor-texto-secundario); font-size: 0.95rem; line-height: 1.5;">Clique nos elementos para ver o valor e a descrição no painel lateral.</div>
                     </div>
+                </div>
+                <div id="graficos-view" style="display: none; max-height: 65vh; overflow-y: auto;">
+                    <section style="background: var(--bg-card); border: 2px solid var(--borda-card); border-radius: 16px; padding: 18px;">
+                        <h3 style="color: var(--cor-principal); text-align: center; margin: 0 0 10px;">Eletronegatividade nos períodos 2 e 3</h3>
+                        <p style="color: var(--cor-texto-secundario); text-align: center; line-height: 1.5; margin: 0 0 18px;">Compare como a eletronegatividade geralmente aumenta da esquerda para a direita na tabela periódica. Gases nobres sem valor definido são omitidos.</p>
+                        <div style="position: relative; height: 350px; width: 100%;">
+                            <canvas id="estudo-eletronegatividade-chart" role="img" aria-label="Gráfico de eletronegatividade dos elementos dos períodos 2 e 3"></canvas>
+                        </div>
+                    </section>
                 </div>
                 <div id="organica-view" style="display: none; max-height: 65vh; overflow-y: auto;">
     <div id="grid-organica" class="grid-moleculas"></div>
