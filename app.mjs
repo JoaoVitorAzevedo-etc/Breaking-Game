@@ -91,6 +91,8 @@ const app = {
             tamanhoFonte: 'medio',
             categoriaLojaSelecionada: 'todos',
             filtroInventario: 'claros',
+            leituraEmAndamento: false,
+            falaAcessibilidade: null,
             // --------------------------------------
             perguntaAtualIdx: 0,
             bancoPerguntas: null,
@@ -129,6 +131,95 @@ const app = {
             atividadeEmEdicao: null,
             atividadeEmAndamento: null,
             salasPublicasUnsubscribe: null,
+
+            ajustarFonteAcessibilidade(direcao) {
+                const tamanhos = ['pequeno', 'medio', 'grande'];
+                const tamanhoAtual = this.contaPadrao?.tamanhoFonte
+                    || localStorage.getItem('tamanhoFonte')
+                    || this.tamanhoFonte
+                    || 'medio';
+                const indiceSalvo = tamanhos.indexOf(tamanhoAtual);
+                const indiceAtual = indiceSalvo === -1 ? 1 : indiceSalvo;
+                const novoIndice = Math.max(0, Math.min(tamanhos.length - 1, indiceAtual + direcao));
+                if (novoIndice !== indiceAtual) this.alterarTamanhoFonte(tamanhos[novoIndice]);
+            },
+
+            alternarAltoContraste() {
+                const ativado = document.body.classList.toggle('accessibility-high-contrast');
+                localStorage.setItem('altoContrasteAcessibilidade', String(ativado));
+                document.getElementById('accessibility-contrast-toggle')?.setAttribute('aria-pressed', String(ativado));
+            },
+
+            alternarModoEscuro() {
+                const ativado = document.body.classList.toggle('accessibility-dark-mode');
+                localStorage.setItem('modoEscuroAcessibilidade', String(ativado));
+                document.getElementById('accessibility-dark-toggle')?.setAttribute('aria-pressed', String(ativado));
+            },
+
+            carregarPreferenciasAcessibilidade() {
+                const altoContraste = localStorage.getItem('altoContrasteAcessibilidade') === 'true';
+                const modoEscuro = localStorage.getItem('modoEscuroAcessibilidade') === 'true';
+                document.body.classList.toggle('accessibility-high-contrast', altoContraste);
+                document.body.classList.toggle('accessibility-dark-mode', modoEscuro);
+                document.getElementById('accessibility-contrast-toggle')?.setAttribute('aria-pressed', String(altoContraste));
+                document.getElementById('accessibility-dark-toggle')?.setAttribute('aria-pressed', String(modoEscuro));
+            },
+
+            alternarLeitura() {
+                const status = document.getElementById('accessibility-status');
+                const botao = document.getElementById('accessibility-read-toggle');
+                const rotulo = document.getElementById('accessibility-read-label');
+                const sintese = window.speechSynthesis;
+
+                if (!sintese || typeof window.SpeechSynthesisUtterance !== 'function') {
+                    status.textContent = 'Leitura em voz alta não é compatível com este navegador.';
+                    return;
+                }
+
+                if (this.leituraEmAndamento) {
+                    this.leituraEmAndamento = false;
+                    this.falaAcessibilidade = null;
+                    sintese.cancel();
+                    botao.setAttribute('aria-pressed', 'false');
+                    rotulo.textContent = 'Leitura';
+                    status.textContent = 'Leitura interrompida.';
+                    return;
+                }
+
+                const texto = document.body.innerText.trim();
+                if (!texto) {
+                    status.textContent = 'Não há conteúdo visível para leitura.';
+                    return;
+                }
+
+                const fala = new window.SpeechSynthesisUtterance(texto);
+                fala.lang = 'pt-BR';
+                fala.rate = 0.95;
+                fala.onend = () => {
+                    if (this.falaAcessibilidade !== fala) return;
+                    this.leituraEmAndamento = false;
+                    this.falaAcessibilidade = null;
+                    botao.setAttribute('aria-pressed', 'false');
+                    rotulo.textContent = 'Leitura';
+                    status.textContent = 'Leitura finalizada.';
+                };
+                fala.onerror = () => {
+                    if (this.falaAcessibilidade !== fala) return;
+                    this.leituraEmAndamento = false;
+                    this.falaAcessibilidade = null;
+                    botao.setAttribute('aria-pressed', 'false');
+                    rotulo.textContent = 'Leitura';
+                    status.textContent = 'Não foi possível concluir a leitura em voz alta.';
+                };
+
+                sintese.cancel();
+                this.falaAcessibilidade = fala;
+                this.leituraEmAndamento = true;
+                botao.setAttribute('aria-pressed', 'true');
+                rotulo.textContent = 'Parar leitura';
+                status.textContent = 'Leitura em andamento.';
+                sintese.speak(fala);
+            },
 
             observarVisibilidadeMenu() {
                 const mainMenu = document.getElementById('main-menu');
@@ -5360,6 +5451,7 @@ window.addEventListener('DOMContentLoaded', () => {
     app.observarVisibilidadeMenu();
     app.observarVisibilidadeLogo();
     app.observarVisibilidadePlayer();
+    app.carregarPreferenciasAcessibilidade();
     observarSessaoInicial(usuarioFirebase => {
         if (usuarioFirebase) {
             app.carregarContaFirebase(usuarioFirebase).catch(error => {
