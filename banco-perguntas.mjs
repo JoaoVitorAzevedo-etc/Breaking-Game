@@ -54,7 +54,6 @@ export function parseQuestoesModulos(markdown) {
     const topicos = {};
     let topicoAtual = null;
     let dificuldadeAtual = null;
-    let gabaritos = {};
 
     for (const linha of markdown.split(/\r?\n/)) {
         const cabecalhoTopico = linha.match(/^## ([0-9]+\.[0-9]+)/);
@@ -62,7 +61,6 @@ export function parseQuestoesModulos(markdown) {
             topicoAtual = cabecalhoTopico[1];
             topicos[topicoAtual] = {};
             dificuldadeAtual = null;
-            gabaritos = {};
             continue;
         }
 
@@ -77,7 +75,18 @@ export function parseQuestoesModulos(markdown) {
 
         const gabarito = linha.match(/^\*\*Gabarito:\*\*\s*(.+)$/i);
         if (gabarito && topicoAtual && dificuldadeAtual) {
-            gabaritos = Object.fromEntries([...gabarito[1].matchAll(/(\d+)-([A-D])/gi)].map(match => [match[1], match[2].toUpperCase()]));
+            const gabaritos = Object.fromEntries([...gabarito[1].matchAll(/(\d+)\s*-\s*([A-D])/gi)].map(match => [match[1], match[2].toUpperCase()]));
+            const perguntas = topicos[topicoAtual][dificuldadeAtual];
+            perguntas.forEach(item => {
+                const letra = gabaritos[String(item.numero)];
+                const resposta = letra ? 'ABCD'.indexOf(letra) : -1;
+                if (resposta < 0 || resposta >= item.opcoes.length) {
+                    throw new Error(`Gabarito inválido ou ausente para ${topicoAtual}, nível ${dificuldadeAtual}, questão ${item.numero}`);
+                }
+                item.resposta = resposta;
+                item.explicacao = `A alternativa correta é ${item.opcoes[resposta]}.`;
+                item.dica = 'Releia o conceito correspondente e compare as alternativas.';
+            });
             continue;
         }
 
@@ -93,16 +102,6 @@ export function parseQuestoesModulos(markdown) {
             perguntas[perguntas.length - 1]?.opcoes.push(opcao[2].trim());
         }
 
-        if (/^-{3,}$/.test(linha) && topicoAtual && dificuldadeAtual) {
-            const perguntas = topicos[topicoAtual][dificuldadeAtual];
-            perguntas.forEach(item => {
-                const letra = gabaritos[String(item.numero)] || gabaritos[String(perguntas.indexOf(item) + 1)];
-                if (!letra) throw new Error(`Gabarito ausente para ${topicoAtual}, nível ${dificuldadeAtual}, questão ${item.numero}`);
-                item.resposta = 'ABCD'.indexOf(letra);
-                item.explicacao = `A alternativa correta é ${item.opcoes[item.resposta]}.`;
-                item.dica = 'Releia o conceito correspondente e compare as alternativas.';
-            });
-        }
     }
 
     return topicos;

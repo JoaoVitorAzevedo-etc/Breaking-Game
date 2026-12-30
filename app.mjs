@@ -2,6 +2,7 @@ import { registrarDesempenhoGrafico, resumirDesempenhoGrafico } from './graficos
 import { verificarViradaAnoDesempenho as aplicarViradaAnoDesempenho } from './game/desempenho.mjs';
 import { parseBancoPerguntas, parseQuestoesModulos, parseConceitosModulos } from './banco-perguntas.mjs';
 import { reduzirPontos } from './game/pontuacao.mjs';
+import { faseLiberaGabarito } from './game/gabaritos.mjs';
 import {
     componentes as componentesMisturas,
     pontuarEntrega,
@@ -483,8 +484,7 @@ const app = {
                 const dificuldade = this.contaPadrao?.dificuldade;
                 return ['facil', 'medio', 'dificil', 'vestibular'].includes(dificuldade) ? dificuldade : 'facil';
             },
-            obterPerguntasNivel(nivel) {
-                const dificuldade = this.obterDificuldadeSelecionada();
+            obterPerguntasNivel(nivel, dificuldade = this.obterDificuldadeSelecionada()) {
                 if (Number(nivel) === 14) return this.questoes.nivel14;
 
                 const topicosPorFase = {
@@ -563,6 +563,9 @@ const app = {
                 this.contaPadrao.dificuldade = dificuldade;
                 this.salvarDados(`usuario_${this.usuarioAtual}`, this.contaPadrao);
                 this.atualizarInterfaceDificuldade();
+                if (document.getElementById('gabaritos-view')?.style.display === 'block') {
+                    this.renderizarGabaritos();
+                }
             },
             podeAcessarDesafioFinal() {
     const historico = this.contaPadrao?.historico || [];
@@ -4061,40 +4064,39 @@ escaparHTML(texto) {
             },
             //vai logo commit
 
-            faseComGabaritoLiberado(faseId) {
+            faseComGabaritoLiberado(faseId, dificuldade = this.obterDificuldadeSelecionada()) {
                 const perfil = this.contaPadrao;
                 if (!perfil || !Array.isArray(perfil.historico)) return false;
 
-                const registros = perfil.historico.filter(reg => reg.fase === faseId);
-                if (!registros.length) return false;
-
-                const totalPerguntas = this.questoes['nivel' + faseId]?.length || (faseId === 14 ? 10 : 5);
-                return registros.some(reg => (reg.acertos / totalPerguntas) >= 0.6);
+                const perguntas = this.obterPerguntasNivel(faseId, dificuldade);
+                if (!perguntas?.length) return false;
+                return faseLiberaGabarito(perfil.historico, faseId, dificuldade, perguntas.length);
             },
 
             renderizarGabaritos() {
                 const container = document.getElementById('lista-gabaritos-container');
                 container.innerHTML = '';
 
-                let html = `<p style="color: var(--cor-texto-secundario); margin-bottom: 18px; font-size: 0.95rem;">Os gabaritos são liberados conforme você conclui cada fase com pelo menos 60% de acerto.</p>`;
+                let html = `<p style="color: var(--cor-texto-secundario); margin-bottom: 18px; font-size: 0.95rem;">Os gabaritos são liberados ao atingir pelo menos 80% de acerto na fase e dificuldade selecionadas. Cada dificuldade é liberada separadamente.</p>`;
                 this.curriculo.forEach(modulo => {
                     html += `<h4 style="color: var(--cor-principal); margin-top: 25px; border-bottom: 2px solid var(--borda-card); padding-bottom: 5px;">${modulo.titulo}</h4>`;
                     
                     modulo.fases.forEach(fase => {
-                        const perguntas = this.obterPerguntasNivel(fase.id);
-                        const liberado = this.faseComGabaritoLiberado(fase.id);
+                        const dificuldade = fase.id === 14 ? 'final' : this.obterDificuldadeSelecionada();
+                        const perguntas = this.obterPerguntasNivel(fase.id, dificuldade);
+                        const liberado = this.faseComGabaritoLiberado(fase.id, dificuldade);
                         const totalPerguntas = perguntas?.length || (fase.id === 14 ? 10 : 5);
+                        const nomeDificuldade = fase.id === 14
+                            ? ''
+                            : ` (${{
+                                facil: 'Fácil',
+                                medio: 'Médio',
+                                dificil: 'Difícil',
+                                vestibular: 'Vestibular'
+                            }[dificuldade]})`;
 
                         if (perguntas && perguntas.length > 0) {
                             if (liberado) {
-                                const nomeDificuldade = fase.id === 14
-                                    ? ''
-                                    : ` (${{
-                                        facil: 'Fácil',
-                                        medio: 'Médio',
-                                        dificil: 'Difícil',
-                                        vestibular: 'Vestibular'
-                                    }[this.obterDificuldadeSelecionada()]})`;
                                 html += `<details style="margin: 12px 0; background: var(--bg-card); padding: 12px; border-radius: 8px; border: 1px solid var(--borda-card); cursor: pointer; transition: all 0.3s;">
                                     <summary style="font-weight: bold; color: var(--cor-texto); font-size: 1.1rem; outline: none;">Fase ${this.escaparHTML(fase.tag)} - ${this.escaparHTML(fase.nome)}${nomeDificuldade}</summary>
                                     <div style="margin-top: 15px; font-size: 0.95rem;">`;
@@ -4111,8 +4113,8 @@ escaparHTML(texto) {
                                 html += `</div></details>`;
                             } else {
                                 html += `<div style="margin: 12px 0; background: var(--bg-card); padding: 16px; border-radius: 8px; border: 1px dashed var(--borda-card); color: var(--cor-texto);">
-                                    <div style="font-weight: bold; font-size: 1.05rem; margin-bottom: 8px;">Fase ${fase.tag} - ${fase.nome} <span style="color: #cc0040;">🔒</span></div>
-                                    <p style="margin: 0; color: var(--cor-texto-secundario);">Gabarito disponível após completar a fase com pelo menos 60% de acerto (${totalPerguntas} perguntas).</p>
+                                    <div style="font-weight: bold; font-size: 1.05rem; margin-bottom: 8px;">Fase ${this.escaparHTML(fase.tag)} - ${this.escaparHTML(fase.nome)}${nomeDificuldade} <span style="color: #cc0040;">🔒</span></div>
+                                    <p style="margin: 0; color: var(--cor-texto-secundario);">Atinga pelo menos 80% de acerto nesta fase e dificuldade (${totalPerguntas} perguntas) para liberar o gabarito.</p>
                                 </div>`;
                             }
                         }
