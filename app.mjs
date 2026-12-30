@@ -1,6 +1,6 @@
 import { registrarDesempenhoGrafico, resumirDesempenhoGrafico } from './graficos.mjs';
 import { verificarViradaAnoDesempenho as aplicarViradaAnoDesempenho } from './game/desempenho.mjs';
-import { parseBancoPerguntas, parseQuestoesModulos } from './banco-perguntas.mjs';
+import { parseBancoPerguntas, parseQuestoesModulos, parseConceitosModulos } from './banco-perguntas.mjs';
 import { reduzirPontos } from './game/pontuacao.mjs';
 import {
     componentes as componentesMisturas,
@@ -94,6 +94,7 @@ const app = {
             perguntaAtualIdx: 0,
             bancoPerguntas: null,
             bancoModulos: null,
+            bancoConceitos: null,
             bancoPerguntasPromise: null,
             gameState: { 
                 nivelAtual: 1, 
@@ -428,19 +429,47 @@ const app = {
                     this.bancoPerguntasPromise = Promise.all([
                         fetch(new URL('./perguntas.md', import.meta.url)),
                         fetch(new URL('./modulos/questoes_quimica_modulo_1_breaking_game.md', import.meta.url)),
-                        fetch(new URL('./modulos/questoes_quimica_modulo_2_breaking_game.md', import.meta.url))
-                    ]).then(async ([respostaBanco, respostaModulo1, respostaModulo2]) => {
+                        fetch(new URL('./modulos/questoes_quimica_modulo_2_breaking_game.md', import.meta.url)),
+                        fetch(new URL('./modulos/conceitos_modulo1.md', import.meta.url)),
+                        fetch(new URL('./modulos/conceitos_modulo2.md', import.meta.url)),
+                        fetch(new URL('./modulos/conceitos_modulo3.md', import.meta.url)),
+                        fetch(new URL('./modulos/conceitos_modulo4.md', import.meta.url))
+                    ]).then(async (respostas) => {
+                        const [
+                            respostaBanco,
+                            respostaModulo1,
+                            respostaModulo2,
+                            respostaConceitos1,
+                            respostaConceitos2,
+                            respostaConceitos3,
+                            respostaConceitos4
+                        ] = respostas;
                         if (!respostaBanco.ok) throw new Error(`Falha ao carregar perguntas.md: HTTP ${respostaBanco.status}`);
                         if (!respostaModulo1.ok) throw new Error(`Falha ao carregar questões do módulo 1: HTTP ${respostaModulo1.status}`);
                         if (!respostaModulo2.ok) throw new Error(`Falha ao carregar questões do módulo 2: HTTP ${respostaModulo2.status}`);
+                        respostas.slice(3).forEach((resposta, indice) => {
+                            if (!resposta.ok) throw new Error(`Falha ao carregar conceitos do módulo ${indice + 1}: HTTP ${resposta.status}`);
+                        });
 
-                        const [markdownBanco, markdownModulo1, markdownModulo2] = await Promise.all([
-                            respostaBanco.text(), respostaModulo1.text(), respostaModulo2.text()
-                        ]);
+                        const [
+                            markdownBanco,
+                            markdownModulo1,
+                            markdownModulo2,
+                            markdownConceitos1,
+                            markdownConceitos2,
+                            markdownConceitos3,
+                            markdownConceitos4
+                        ] = await Promise.all(respostas.map(resposta => resposta.text()));
                         this.bancoPerguntas = parseBancoPerguntas(markdownBanco);
                         this.bancoModulos = {
                             ...parseQuestoesModulos(markdownModulo1),
                             ...parseQuestoesModulos(markdownModulo2)
+                        };
+                        this.bancoConceitos = {
+                            ...parseConceitosModulos(markdownConceitos1),
+                            ...parseConceitosModulos(markdownConceitos2),
+                            ...parseConceitosModulos(markdownConceitos3),
+                            ...parseConceitosModulos(markdownConceitos4)
                         };
                         return this.bancoPerguntas;
                     }).catch(error => {
@@ -472,6 +501,36 @@ const app = {
                         || this.bancoPerguntas?.fases[nivel]?.[dificuldade];
                 }
                 return this.bancoPerguntas?.fases[nivel]?.[dificuldade];
+            },
+            obterConceitoNivel(nivel) {
+                const topicosPorFase = {
+                    15: '1.1',
+                    5: '1.2',
+                    1: '1.4',
+                    16: '1.5',
+                    20: '2.1',
+                    21: '2.2',
+                    22: '2.3',
+                    23: '2.4',
+                    4: '2.5',
+                    3: '2.6',
+                    2: '2.7',
+                    24: '2.8',
+                    12: '3.1',
+                    6: '3.2',
+                    7: '3.3',
+                    8: '3.4',
+                    9: '3.5',
+                    10: '3.6',
+                    17: '3.7',
+                    11: '4.1',
+                    13: '4.2',
+                    18: '4.3',
+                    19: '4.4'
+                };
+                const topico = topicosPorFase[Number(nivel)];
+                const dificuldade = this.obterDificuldadeSelecionada();
+                return topico ? this.bancoConceitos?.[topico]?.[dificuldade] : null;
             },
             atualizarInterfaceDificuldade() {
                 const dificuldade = this.obterDificuldadeSelecionada();
@@ -531,19 +590,20 @@ const app = {
                         { id: 15, ordem: 0, tag: "1.1", nome: "Matéria, energia e transformações" },
                         { id: 5, ordem: 1, tag: "1.2", nome: "Estados físicos e mudanças de fase" },
                         { id: 1, ordem: 2, tag: "1.3", nome: "Métodos de separação de misturas" },
-                        { tag: "1.4", nome: "Laboratório: vidrarias, medição e segurança" }
+                        { conceitoId: 16, tag: "1.4", nome: "Laboratório: vidrarias, medição e segurança" }
                     ]
                 },
                 {
                     titulo: "Módulo 2: Átomos, Tabela Periódica e Ligações",
                     fases: [
-                        { tag: "2.1", nome: "Modelos atômicos" },
-                        { tag: "2.2", nome: "Estrutura atômica e semelhanças" },
-                        { tag: "2.3", nome: "Tabela periódica e propriedades periódicas" },
+                        { conceitoId: 20, tag: "2.1", nome: "Estrutura atômica" },
+                        { conceitoId: 21, tag: "2.2", nome: "Evolução dos modelos atômicos" },
+                        { conceitoId: 22, tag: "2.3", nome: "Propriedades periódicas" },
+                        { conceitoId: 23, tag: "2.4", nome: "Tabela periódica" },
                         { id: 4, ordem: 3, tag: "2.4", nome: "Ligações químicas e intermoleculares" },
                         { id: 3, ordem: 4, tag: "2.4", nome: "Polaridade molecular" },
                         { id: 2, ordem: 5, tag: "2.4", nome: "Forças intermoleculares" },
-                        { tag: "2.5", nome: "Funções inorgânicas" }
+                        { conceitoId: 24, tag: "2.5", nome: "Funções inorgânicas" }
                     ]
                 },
                 {
@@ -555,7 +615,7 @@ const app = {
                         { id: 8, ordem: 9, tag: "3.4", nome: "Eletroquímica" },
                         { id: 9, ordem: 10, tag: "3.5", nome: "Termoquímica" },
                         { id: 10, ordem: 11, tag: "3.6", nome: "Cinética química" },
-                        { tag: "3.7", nome: "Equilíbrio químico" }
+                        { conceitoId: 17, tag: "3.7", nome: "Equilíbrio químico" }
                     ]
                 },
                 {
@@ -563,8 +623,8 @@ const app = {
                     fases: [
                         { id: 11, ordem: 12, tag: "4.1", nome: "Química orgânica: conceitos e fundamentos" },
                         { id: 13, ordem: 13, tag: "4.2", nome: "Isomeria" },
-                        { tag: "4.3", nome: "Polímeros" },
-                        { tag: "4.4", nome: "Bioquímica" }
+                        { conceitoId: 18, tag: "4.3", nome: "Polímeros" },
+                        { conceitoId: 19, tag: "4.4", nome: "Bioquímica" }
                     ]
                 },
                 {
@@ -4483,16 +4543,17 @@ escaparHTML(texto) {
                     gridEl.className = 'seletor-fases-grid';
 
                     modulo.fases.forEach(fase => {
-                        // Só mostrar fases que têm conceitos (1–13; nível 14 não tem)
-                        const temConceito = this.conceitos['nivel' + fase.id];
+                        const conceitoId = fase.conceitoId || fase.id;
+                        const temConceito = this.obterConceitoNivel(conceitoId)
+                            || this.conceitos['nivel' + conceitoId];
                         if (!temConceito) return;
 
                         const btn = document.createElement('button');
                         btn.className = 'seletor-fase-btn';
                         btn.textContent = `${fase.tag} – ${fase.nome}`;
-                        btn.dataset.nivelId = fase.id;
+                        btn.dataset.nivelId = conceitoId;
                         btn.dataset.nivelNome = fase.nome;
-                        btn.onclick = () => this.selecionarFaseConceito(fase.id, fase.nome, btn);
+                        btn.onclick = () => this.selecionarFaseConceito(conceitoId, fase.nome, btn);
                         gridEl.appendChild(btn);
                     });
 
@@ -4538,14 +4599,18 @@ escaparHTML(texto) {
             verConceitoLivre() {
                 if (!this._conceitoFaseSelecionada || !this._conceitoAuxSelecionado) return;
 
-                const nivelConceitos = this.conceitos['nivel' + this._conceitoFaseSelecionada];
+                const nivelConceitos = this.obterConceitoNivel(this._conceitoFaseSelecionada)
+                    || this.conceitos['nivel' + this._conceitoFaseSelecionada];
+                if (!nivelConceitos) return;
                 const conteudo = nivelConceitos[this._conceitoAuxSelecionado];
+                if (!conteudo) return;
 
                 // Buscar nome da fase
                 let nomeFase = '';
                 this.curriculo.forEach(modulo => {
                     modulo.fases.forEach(fase => {
-                        if (fase.id === this._conceitoFaseSelecionada) nomeFase = `${fase.tag} – ${fase.nome}`;
+                        const conceitoId = fase.conceitoId || fase.id;
+                        if (conceitoId === this._conceitoFaseSelecionada) nomeFase = `${fase.tag} – ${fase.nome}`;
                     });
                 });
 
@@ -4738,11 +4803,12 @@ escaparHTML(texto) {
             },
 
             mostrarConceito() {
-                const nivelConceitos = this.conceitos['nivel' + this.gameState.nivelAtual];
-                if (!nivelConceitos) return this.passarParaPerguntas();
-                
                 const auxiliar = this.auxiliarSelecionado;
+                const conceitoAtual = this.obterConceitoNivel(this.gameState.nivelAtual);
+                const nivelConceitos = conceitoAtual || this.conceitos['nivel' + this.gameState.nivelAtual];
+                if (!nivelConceitos) return this.passarParaPerguntas();
                 const conteudo = nivelConceitos[auxiliar];
+                if (!conteudo) return this.passarParaPerguntas();
                 
                 const nomeAuxiliar = {
                     professor: 'Prof. Químico',

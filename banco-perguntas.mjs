@@ -108,6 +108,37 @@ export function parseQuestoesModulos(markdown) {
     return topicos;
 }
 
+export function parseConceitosModulos(markdown) {
+    const topicos = {};
+    let topicoAtual = null;
+    let dificuldadeAtual = null;
+
+    for (const linha of markdown.split(/\r?\n/)) {
+        const cabecalhoTopico = linha.match(/^## ([0-9]+\.[0-9]+)\b/);
+        if (cabecalhoTopico) {
+            topicoAtual = cabecalhoTopico[1];
+            topicos[topicoAtual] = {};
+            dificuldadeAtual = null;
+            continue;
+        }
+
+        const cabecalhoDificuldade = linha.match(/^### (.+)$/);
+        if (cabecalhoDificuldade && topicoAtual) {
+            const dificuldade = dificuldades.get(normalizarTexto(cabecalhoDificuldade[1].trim()));
+            dificuldadeAtual = dificuldade || null;
+            if (dificuldadeAtual) topicos[topicoAtual][dificuldadeAtual] = {};
+            continue;
+        }
+
+        const campo = linha.match(/^\s*(professor|assistente|conselheiro):\s*"((?:[^"\\]|\\.)*)",?\s*$/);
+        if (campo && topicoAtual && dificuldadeAtual) {
+            topicos[topicoAtual][dificuldadeAtual][campo[1]] = campo[2].replace(/\\"/g, '"');
+        }
+    }
+
+    return topicos;
+}
+
 export function parseBancoPerguntas(markdown) {
     const fases = {};
     const resumosDificuldade = {};
