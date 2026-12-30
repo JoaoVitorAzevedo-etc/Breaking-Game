@@ -144,12 +144,6 @@ const app = {
                 if (novoIndice !== indiceAtual) this.alterarTamanhoFonte(tamanhos[novoIndice]);
             },
 
-            alternarAltoContraste() {
-                const ativado = document.body.classList.toggle('accessibility-high-contrast');
-                localStorage.setItem('altoContrasteAcessibilidade', String(ativado));
-                document.getElementById('accessibility-contrast-toggle')?.setAttribute('aria-pressed', String(ativado));
-            },
-
             alternarModoEscuro() {
                 const ativado = document.body.classList.toggle('accessibility-dark-mode');
                 localStorage.setItem('modoEscuroAcessibilidade', String(ativado));
@@ -157,11 +151,10 @@ const app = {
             },
 
             carregarPreferenciasAcessibilidade() {
-                const altoContraste = localStorage.getItem('altoContrasteAcessibilidade') === 'true';
                 const modoEscuro = localStorage.getItem('modoEscuroAcessibilidade') === 'true';
-                document.body.classList.toggle('accessibility-high-contrast', altoContraste);
+                document.body.classList.remove('accessibility-high-contrast');
+                localStorage.removeItem('altoContrasteAcessibilidade');
                 document.body.classList.toggle('accessibility-dark-mode', modoEscuro);
-                document.getElementById('accessibility-contrast-toggle')?.setAttribute('aria-pressed', String(altoContraste));
                 document.getElementById('accessibility-dark-toggle')?.setAttribute('aria-pressed', String(modoEscuro));
             },
 
@@ -2083,6 +2076,31 @@ const app = {
                 
                 const novo = comprados[(idx + 1) % comprados.length];
                 this.setTema(novo);
+            },
+
+            mudarTemaAleatorio() {
+                const status = document.getElementById('accessibility-status');
+                if (!this.contaPadrao || !Array.isArray(this.contaPadrao.itensComprados)) {
+                    status.textContent = 'Entre na sua conta para usar os temas do inventário.';
+                    return;
+                }
+
+                const temaAtual = document.body.getAttribute('data-theme') || 'light-1';
+                const temasDisponiveis = this.temasDisponiveis
+                    .filter(item => item.tipo === 'tema' && this.contaPadrao.itensComprados.includes(item.id))
+                    .map(item => item.id);
+                const opcoes = temasDisponiveis.filter(tema => tema !== temaAtual);
+
+                if (opcoes.length === 0) {
+                    status.textContent = temasDisponiveis.length
+                        ? 'Você tem apenas um tema disponível no inventário.'
+                        : 'Seu inventário não tem temas de cor disponíveis.';
+                    return;
+                }
+
+                const temaAleatorio = opcoes[Math.floor(Math.random() * opcoes.length)];
+                this.setTema(temaAleatorio);
+                status.textContent = `Tema alterado para ${this.obterNomeTema(temaAleatorio)}.`;
             },
 
             setTema(tema) {

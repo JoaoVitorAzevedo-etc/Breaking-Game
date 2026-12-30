@@ -695,28 +695,7 @@ body[data-font="serif-bold"] { --fonte-principal: 'Times New Roman', serif; font
             --grad-primary: linear-gradient(135deg, #1565c0, #0d47a1);
             --grad-accent: linear-gradient(135deg, #1565c0, #0d47a1);
         }
-        body.accessibility-high-contrast {
-            --bg-base: #000;
-            --bg-gradient: none;
-            --cor-principal: #ff0;
-            --cor-principal-2: #ff0;
-            --cor-acento: #ff0;
-            --cor-texto: #fff;
-            --cor-texto-secundario: #fff;
-            --glass-bg: #111;
-            --glass-bg-strong: #111;
-            --glass-border: #fff;
-            --bg-card: #111;
-            --bg-card-strong: #111;
-            --borda-card: #fff;
-            --bg-input: #000;
-            --cor-glow: rgba(255, 255, 0, 0.5);
-            --bg-overlay: rgba(0, 0, 0, 0.92);
-            --grad-primary: linear-gradient(135deg, #111, #111);
-            --grad-accent: linear-gradient(135deg, #111, #111);
-        }
-        body.accessibility-dark-mode::before,
-        body.accessibility-high-contrast::before { background: none; }
+        body.accessibility-dark-mode::before { background: none; }
         .brand-header {
             position: fixed;
             top: 58px;
